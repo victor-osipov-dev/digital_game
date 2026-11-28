@@ -110,6 +110,7 @@ export class CrazyGamesPlatform extends BasePlatform {
   // Реклама доступна только после успешного SDK.init() и при отсутствии
   // блокировщика; до этого кнопки награды не показываем.
   supportsRewarded = false;
+  readonly supportsRewardedByDesign = true;
   readonly supportsOnline = true;
   readonly supportsAudio = true;
 

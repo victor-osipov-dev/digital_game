@@ -114,6 +114,7 @@ describe('StandalonePlatform', () => {
     expect(await p.reportLeaderboardScore('wins', 3)).toBe(false);
     expect(p.getInterfaceLang()).toBeNull();
     expect(p.supportsRewarded).toBe(false);
+    expect(p.supportsRewardedByDesign).toBe(false);
   });
 
   it('без площадки нет оценки, ярлыка и рекламы; fullscreen — браузерный', async () => {
@@ -531,6 +532,8 @@ describe('GamePushPlatform', () => {
     const p = new GamePushPlatform();
     await p.init();
     expect(p.supportsRewarded).toBe(false);
+    // Пометка кнопок награды не зависит от временной доступности рекламы.
+    expect(p.supportsRewardedByDesign).toBe(true);
     expect(p.supportsOnline).toBe(true);
   });
 });

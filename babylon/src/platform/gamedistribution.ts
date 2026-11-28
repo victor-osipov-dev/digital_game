@@ -69,6 +69,9 @@ export class GameDistributionPlatform extends BasePlatform {
   // Реклама доступна только после загрузки SDK (нужен gameId). Без SDK
   // кнопку награды и упоминания рекламы не показываем.
   supportsRewarded = false;
+  // Сборка GameDistribution всегда играет на площадке с рекламой; значок
+  // «Реклама» на кнопках награды не должен зависеть от момента загрузки SDK.
+  readonly supportsRewardedByDesign = true;
   readonly supportsOnline = false;
 
   private preloadCalled = false;

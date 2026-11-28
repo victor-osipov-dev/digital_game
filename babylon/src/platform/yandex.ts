@@ -156,6 +156,7 @@ export class YandexPlatform extends BasePlatform {
   readonly id = 'yandex' as const;
   readonly isEmbedded = true;
   readonly supportsRewarded = true;
+  readonly supportsRewardedByDesign = true;
   readonly supportsOnline = true;
   readonly supportsAudio = false;
   readonly supportsFullscreen = true;

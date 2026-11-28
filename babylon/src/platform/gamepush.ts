@@ -267,6 +267,9 @@ export class GamePushPlatform extends BasePlatform {
   // Реклама доступна динамически: значение уточняется в init() по
   // ads.isRewardedAvailable, чтобы не показывать кнопки награды без рекламы.
   supportsRewarded = false;
+  // Но сама сборка GamePush всегда умеет rewarded: по этому флагу кнопки
+  // награды помечаются значком «Реклама» даже до готовности SDK.
+  readonly supportsRewardedByDesign = true;
 
   get isEmbedded(): boolean {
     // GamePush — платформенный слой; даже на своём сайте он управляет

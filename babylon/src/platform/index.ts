@@ -185,6 +185,14 @@ class PlatformFacade implements PlatformAPI {
     }
   }
 
+  get supportsRewardedByDesign(): boolean {
+    try {
+      return this.current.supportsRewardedByDesign;
+    } catch {
+      return false;
+    }
+  }
+
   get supportsOnline(): boolean {
     try {
       return this.current.supportsOnline;

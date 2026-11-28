@@ -94,6 +94,7 @@ function langCode(value: unknown): string | null {
 export class YouTubePlatform extends BasePlatform {
   readonly id = 'youtube' as const;
   readonly supportsRewarded = true;
+  readonly supportsRewardedByDesign = true;
   readonly supportsOnline = false;
   readonly supportsAudio = true;
   // Полноэкранный режим внутри YouTube контролирует плеер.

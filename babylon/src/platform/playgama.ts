@@ -81,6 +81,7 @@ export class PlaygamaPlatform extends BasePlatform {
 
   // Возможности площадки уточняются после handshake (могут быть недоступны).
   override supportsRewarded = false;
+  override readonly supportsRewardedByDesign = true;
   override supportsReview = false;
   override supportsShortcut = false;
   supportsPayments = false;

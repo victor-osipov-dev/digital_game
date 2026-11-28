@@ -56,6 +56,7 @@ export abstract class BasePlatform implements PlatformAPI {
   abstract get isEmbedded(): boolean;
 
   readonly supportsRewarded: boolean = false;
+  readonly supportsRewardedByDesign: boolean = false;
   supportsOnline = true;
   menuAutoConnect = true;
   readonly supportsAudio: boolean = false;

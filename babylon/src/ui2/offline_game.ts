@@ -138,6 +138,14 @@ const TOP_PAD = 10;
 // Толщина деревянной рамы стола.
 const TABLE_INSET = 12;
 
+// Кнопка запускает rewarded-рекламу: помечаем её значком «Реклама» на всех
+// площадках, где такая реклама предусмотрена сборкой, даже если SDK ещё
+// грузится или реклама временно недоступна. На своём сайте (standalone)
+// рекламы нет — там пометки не будет.
+function adMarkedButton(): boolean {
+  return platform.supportsRewarded || platform.supportsRewardedByDesign;
+}
+
 // Оффлайн-экран: стол, рука, drag&drop, боты, пас/победа-оверлеи.
 // В onlineMode тот же интерфейс обслуживает сетевую партию: состояние
 // приходит с сервера (GAME_STATE/DRAFT), ходы уходят через API.
@@ -221,8 +229,8 @@ export class OfflineGame {
   private deckBtn!: Button;
   private saveBtn!: Button;
   private hintBtn!: Button;
-  // Значок «AD» на кнопке подсказки: виден, когда бесплатная подсказка
-  // использована и следующую можно получить только за просмотр рекламы.
+  // Значок «Реклама» на кнопке подсказки: виден на всех сборках, где
+  // подсказка выдаётся за rewarded-видео.
   private hintAdBadge!: Rectangle;
   private timerLab!: TextBlock;
   private timerOverflowRow!: Container;
@@ -2714,6 +2722,8 @@ export class OfflineGame {
       const doubleBtn = mkButton(t('Удвоить монеты за рекламу'), {
         height: 46, width: actionW, fontSize: fs(15), theme: BUTTON_STYLE.online,
       });
+      // Та же пометка, что и на подсказке: игрок видит, что за кнопкой реклама.
+      doubleBtn.addControl(this.mkAdBadge());
       doubleBtn.onPointerUpObservable.clear();
       doubleBtn.onPointerUpObservable.add(() => {
         void platform.showRewarded().then((ok) => {
@@ -3709,11 +3719,11 @@ export class OfflineGame {
     this.setBtnEnabled(this.saveBtn, !locked && placed);
     this.setBtnEnabled(this.restoreBtn, !locked && this.state.checkpoints.length > 0);
     // Подсказка: на площадках — всегда за рекламу (кнопка активна, горит
-    // значок «AD»); на своём сайте — одна бесплатная на игрока за партию.
+    // значок «Реклама»); на своём сайте — одна бесплатная на игрока за партию.
     const needAd = platform.supportsRewarded;
     const hintUsed = this.hintsUsed.has(this.state.current);
     this.setBtnEnabled(this.hintBtn, !locked && (needAd || !hintUsed));
-    if (this.hintAdBadge) this.hintAdBadge.isVisible = !locked && needAd;
+    if (this.hintAdBadge) this.hintAdBadge.isVisible = !locked && adMarkedButton();
     this.setBtnEnabled(this.deckBtn, !locked && !placed && this.state.canDraw());
     if (this.state.finished) {
       setButtonLabel(this.bottomBtn, t('Игра окончена'));
@@ -3868,7 +3878,7 @@ export class OfflineGame {
     const items: { label: string; onClick: () => void; theme: ButtonTheme; ad?: boolean }[] = [];
     if (this.hiddenTopActionNames.includes('topSave')) items.push({ label: t('Сохр.'), onClick: () => this.onSaveCheckpoint(), theme: deckTheme });
     if (this.hiddenTopActionNames.includes('topRestore')) items.push({ label: t('Вернуть'), onClick: () => this.onRestoreCheckpoint(), theme: deckTheme });
-    if (this.hiddenTopActionNames.includes('topHint')) items.push({ label: t('Подск.'), onClick: () => this.onHint(), theme: deckTheme, ad: platform.supportsRewarded });
+    if (this.hiddenTopActionNames.includes('topHint')) items.push({ label: t('Подск.'), onClick: () => this.onHint(), theme: deckTheme, ad: adMarkedButton() });
     if (this.hiddenTopActionNames.includes('topHelp')) items.push({ label: t('Правила'), onClick: () => this.showRulesOverlay(), theme: deckTheme });
     if (this.hiddenTopActionNames.includes('topSettings')) items.push({ label: t('Настр.'), onClick: () => this.showSettingsOverlay(), theme: deckTheme });
     if (this.hiddenTopActionNames.includes('topMenu')) items.push({

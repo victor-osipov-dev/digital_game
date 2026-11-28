@@ -79,6 +79,7 @@ export class MirraPlatform extends BasePlatform {
   private resumeHandlers: Array<() => void> = [];
   private installed = false;
   override supportsRewarded = false;
+  override readonly supportsRewardedByDesign = true;
   override supportsReview = false;
   override supportsShortcut = false;
   supportsPayments = false;
