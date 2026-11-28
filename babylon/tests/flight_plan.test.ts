@@ -101,4 +101,19 @@ describe('flight_plan', () => {
     expect(first).toEqual(second);
     assertNoConflicts(specs, first);
   });
+
+  it('maxDelay ограничивает ожидание старта', () => {
+    // Полная перестановка ряда без ограничения откладывает часть фишек.
+    const order = [3, 0, 5, 1, 6, 2, 7, 4];
+    const specs: FlightSpec[] = order.map((dst, src) => ({
+      from: rect(src * SLOT, 0),
+      to: rect(dst * SLOT, 0),
+    }));
+    const loose = planFlights(specs, { duration: 300, maxBend: TS * 2 });
+    const capped = planFlights(specs, { duration: 300, maxBend: TS * 2, maxDelay: 80 });
+    expect(Math.max(...loose.map((t) => t.delay))).toBeGreaterThan(80);
+    expect(Math.max(...capped.map((t) => t.delay))).toBeLessThanOrEqual(80);
+    // Все перелёты всё равно стартуют, а не пропадают.
+    expect(capped).toHaveLength(specs.length);
+  });
 });

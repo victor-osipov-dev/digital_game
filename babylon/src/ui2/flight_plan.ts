@@ -41,6 +41,11 @@ export interface FlightPlanOptions {
   gap?: number;
   /** Максимальное отклонение дуги, px. */
   maxBend?: number;
+  /**
+   * Предел задержки старта, мс. Если дуги не развели траектории, лучше
+   * принять краткое наложение, чем оставить фишку «висеть» на старом месте.
+   */
+  maxDelay?: number;
 }
 
 // Сколько раз проверяем траектории на пересечение.
@@ -144,6 +149,7 @@ export function planFlights(
 ): FlightTiming[] {
   const baseDuration = Math.max(1, options.duration);
   const gap = Math.max(0, options.gap ?? 0);
+  const maxDelay = Math.max(0, options.maxDelay ?? Number.POSITIVE_INFINITY);
   const timings: FlightTiming[] = [];
   let lastStart = 0;
 
@@ -170,9 +176,12 @@ export function planFlights(
       else if (attempt === 1) timing.bend = -timing.bend;
       else {
         // Дуги не хватило — откладываем старт и убираем дугу, чтобы
-        // запоздавшая фишка летела уже по прямой.
+        // запоздавшая фишка летела уже по прямой. Но не бесконечно:
+        // иначе после мгновенной перестройки ряда фишка долго висит
+        // на старом месте.
+        if (timing.delay >= maxDelay) break;
         timing.bend = 0;
-        timing.delay += DELAY_STEP_MS;
+        timing.delay = Math.min(maxDelay, timing.delay + DELAY_STEP_MS);
       }
     }
     timings.push(timing);

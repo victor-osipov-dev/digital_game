@@ -123,6 +123,9 @@ const DROP_MS = 350;
 const BOT_THINK_MS = 1500;
 const BOT_STEP_MS = 550;
 const BOT_MIN_WAIT_MS = 1400;
+// Локальные перелёты: максимум 80 мс задержки. Иначе ряд успевает
+// перестроиться, а фишка ещё висит на старом месте.
+const LOCAL_FLIGHT_MAX_DELAY_MS = 80;
 // Как часто максимум перезапускается автопрокрутка стола за ходом бота.
 const BOT_SCROLL_THROTTLE_MS = 1000;
 // Единый боковой отступ экрана и отступ сверху: верхняя панель, чипы,
@@ -300,6 +303,9 @@ export class OfflineGame {
   // карточка могла мигать/исчезать за другой.
   private flightZ = 680;
   private layoutAnimationId = 0;
+  // Фишка текущего шага бота: её перелёт ставим первым, чтобы она начинала
+  // лететь сразу, а не висела на старом месте, пока ряд уже перестроился.
+  private priorityFlightId = -1;
   // Режим и мета текущей партии.
   private matchMode: MatchMode = 'classic';
   private dailyGame = false;
@@ -2940,8 +2946,14 @@ export class OfflineGame {
   }
 
   private animateTileTransitions(before: Map<number, TileSnapshot>): void {
-    if (before.size === 0 && this.flightOrigins.size === 0) return;
+    if (before.size === 0 && this.flightOrigins.size === 0) {
+      this.priorityFlightId = -1;
+      return;
+    }
     const requestId = ++this.layoutAnimationId;
+    // Забираем «главную» фишку шага бота: она полетит первой и без задержки.
+    const priorityId = this.priorityFlightId;
+    this.priorityFlightId = -1;
     const figures = this.currentTileFigures();
     const origins = new Map(this.flightOrigins);
     this.flightOrigins.clear();
@@ -3016,12 +3028,18 @@ export class OfflineGame {
         });
       }
       if (flights.length === 0) return;
+      // Главная фишка шага — первой: planFlights даёт нулевую задержку
+      // только первому перелёту, остальные разводит дугами/задержками.
+      if (priorityId >= 0) {
+        const index = flights.findIndex(({ p }) => p.source.face.id === priorityId);
+        if (index > 0) flights.unshift(flights.splice(index, 1)[0]);
+      }
       const ts = tileSize();
       // Та же защита, что и у сетевой анимации: одновременные перелёты
       // разводим дугами/задержками, чтобы карточки не вставали друг в друга.
       const timings = planFlights(
         flights.map(({ p, to, duration }) => ({ from: p.source.rect, to, duration })),
-        { duration: 300, gap: 0, maxBend: Math.max(ts.y * 1.6, 70) },
+        { duration: 300, gap: 0, maxBend: Math.max(ts.y * 1.6, 70), maxDelay: LOCAL_FLIGHT_MAX_DELAY_MS },
       );
       flights.forEach(({ p, to }, index) => {
         const timing = timings[index];
@@ -4846,8 +4864,12 @@ export class OfflineGame {
           return;
         }
         const op = seq.shift()!;
+        // Фишку этого шага анимируем первой: иначе после мгновенной
+        // перестройки ряда она заметно висела на старом месте.
+        this.priorityFlightId = Number(op.tile ?? -1);
         this.queueBotTileFlight(op);
         if (!apply(op)) {
+          this.priorityFlightId = -1;
           fail();
           return;
         }
@@ -4855,6 +4877,7 @@ export class OfflineGame {
         // Звук выложенной фишки (анимация бота — как ход игрока).
         play('place');
         this.refresh();
+        this.priorityFlightId = -1;
         // Первое изменение поля подхватываем сразу, дальше — по троттлу,
         // чтобы анимация выкладки не перезапускалась на каждом шаге.
         this.queueBotTableScroll(this.rowIdOfTile(lastPlacedTile), this.presentGen);
