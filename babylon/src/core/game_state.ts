@@ -1,4 +1,4 @@
-import { OPENING_POINTS, validateRow } from './rules';
+import { MIN_TILES, OPENING_POINTS, validateRow } from './rules';
 import { t } from './lang';
 import { tileById, tryTileById } from './deck';
 import { sortTiles, TileFace, RED, BLUE, BLACK, ORANGE } from './tile';
@@ -377,6 +377,44 @@ export class GameState {
     const pos = Math.min(Math.max(dstIndex, 0), dst.tiles.length);
     dst.tiles.splice(pos, 0, tile);
     if (src.tiles.length === 0) this.removeRow(src);
+    this.turn_dirty = true;
+    return true;
+  }
+  // Замена джокера фишкой из руки: фишка встаёт на место джокера, а джокер
+  // уходит в руку. Так не нужно сначала забирать джокера и только потом
+  // ставить нужное число — обычный ход в Rummikub.
+  replaceJoker(tileId: number, rowId: number, jokerId: number): boolean {
+    if (this.finished) return false;
+    const row = this.rowById(rowId);
+    if (row === null || !this.canTouchRow(row)) return false;
+    const handTiles = this.hand();
+    let tile: TileFace | null = null;
+    for (const t of handTiles) {
+      if (t.id === tileId) {
+        tile = t;
+        break;
+      }
+    }
+    if (tile === null) return false;
+    const jokerIdx = this.indexOfTile(row, jokerId);
+    if (jokerIdx < 0) return false;
+    const joker = row.tiles[jokerIdx];
+    if (!joker.is_joker) return false;
+    // Готовый ряд нельзя испортить: замена должна оставить его валидным.
+    const replaced = [...row.tiles];
+    replaced[jokerIdx] = tile;
+    const replacedValid = validateRow(replaced).ok;
+    const rowValid = row.tiles.length >= MIN_TILES && validateRow(row.tiles).ok;
+    if (!replacedValid && rowValid) return false;
+    handTiles.splice(handTiles.indexOf(tile), 1);
+    row.tiles[jokerIdx] = tile;
+    this.turn_placed.push(tile);
+    // Джокер, выложенный в этот же ход, перестаёт быть «выложенным»;
+    // взятый со стола джокер просто пополняет руку.
+    const placedIdx = this.turn_placed.indexOf(joker);
+    if (placedIdx >= 0) this.turn_placed.splice(placedIdx, 1);
+    this.players[this.handSeat()].hand.push(joker);
+    sortTiles(this.players[this.handSeat()].hand);
     this.turn_dirty = true;
     return true;
   }

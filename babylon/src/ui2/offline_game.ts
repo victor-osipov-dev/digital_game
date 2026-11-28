@@ -93,6 +93,8 @@ interface DropTarget {
   rect: { x: number; y: number; w: number; h: number };
   /** Ряд станет валидным сразу после вставки (иначе подсветка красная). */
   valid: boolean;
+  /** Фишка встаёт на место этого джокера, а джокер уходит в руку. */
+  swapJokerId?: number;
 }
 
 interface TileSrc {
@@ -107,6 +109,7 @@ interface DragData {
   previewHost: Container;
   targetRow?: number;
   index?: number;
+  swapJokerId?: number;
   obs: import('@babylonjs/core').Observer<import('@babylonjs/core').PointerInfo>;
 }
 
@@ -280,7 +283,7 @@ export class OfflineGame {
   private dragAutoScrollLast = 0;
   // Награды за комбинации текущего хода: ряд → уже выданные монеты.
   private rowCoinAwards = new Map<number, number>();
-  private hintTimer = 0;
+  private toastTimer = 0;
   private hintsUsed = new Set<number>();
   // Подсветка должна переживать rebuildHand/resize, которые могут случиться
   // при возврате из rewarded-рекламы.
@@ -1027,12 +1030,8 @@ export class OfflineGame {
     toastHost.addControl(this.toastLabel);
     // тап по тосту — убрать
     toastHost.onPointerUpObservable.add(() => {
-      if (this.hintTimer) {
-        window.clearTimeout(this.hintTimer);
-        this.hintTileIds.clear();
-        this.refresh();
-      }
-      this.hintTimer = 0;
+      if (this.toastTimer) window.clearTimeout(this.toastTimer);
+      this.toastTimer = 0;
       if (this.toastHost) this.toastHost.isVisible = false;
     });
     this.boardRoot.addControl(toastHost);
@@ -1178,6 +1177,8 @@ export class OfflineGame {
     // Серверное состояние может прийти пока палец держит фишку. Старый
     // источник нельзя оставлять в отсоединённом дереве во время refresh.
     if (this.dragData) this.cancelActiveDrag();
+    // Сервер подтвердил ход — старая подсветка подсказки уже неактуальна.
+    this.hintTileIds.clear();
     const view = env.state;
     const continuing = this.running && !!this.state && !this.state.finished
       && this.roomCode === view.code;
@@ -2472,9 +2473,9 @@ export class OfflineGame {
       clearInterval(this.onlineTimer);
       this.onlineTimer = null;
     }
-    if (this.hintTimer) {
-      window.clearTimeout(this.hintTimer);
-      this.hintTimer = 0;
+    if (this.toastTimer) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = 0;
     }
     this.hintTileIds.clear();
   }
@@ -3808,12 +3809,8 @@ export class OfflineGame {
       // одноразовая.
       if (countAsUsed) this.hintsUsed.add(this.state.current);
       this.toast(hintTilesText(plan.tiles.length));
-      if (this.hintTimer) window.clearTimeout(this.hintTimer);
-      this.hintTimer = window.setTimeout(() => {
-        this.hintTimer = 0;
-        this.hintTileIds.clear();
-        this.refresh();
-      }, 2600);
+      // Подсветка держится до следующего действия игрока (ход, взятие,
+      // смена хода) — не гаснет сама по таймеру.
     }
   }
 
@@ -4017,6 +4014,7 @@ export class OfflineGame {
         });
       }
       if (res.tile) this.noteDraw(drawingSeat, res.tile.id);
+      this.hintTileIds.clear();
       this.toast(res.tile ? (res.tile.is_joker ? '★' : String(res.tile.value)) : '');
       this.refresh();
       window.setTimeout(() => {
@@ -4052,6 +4050,7 @@ export class OfflineGame {
       return;
     }
     const res = this.state.endTurn();
+    this.hintTileIds.clear();
     if (res.win) {
       this.recordResult();
       this.showWin();
@@ -4138,13 +4137,14 @@ export class OfflineGame {
       this.toast(res.reason);
       return;
     }
+    this.hintTileIds.clear();
     this.checkPassOrBot();
   }
 
   // Показать всплывающее сообщение (в верхней части, крупно; убрать — тапом).
   toast(s: string): void {
-    if (this.hintTimer) window.clearTimeout(this.hintTimer);
-    this.hintTimer = 0;
+    if (this.toastTimer) window.clearTimeout(this.toastTimer);
+    this.toastTimer = 0;
     if (!this.toastHost || !this.toastLabel) return;
     s = t(s);
     if (!s) {
@@ -4164,8 +4164,8 @@ export class OfflineGame {
     this.toastLabel.height = px(h - 12);
     this.toastLabel.text = s;
     this.toastHost.isVisible = true;
-    this.hintTimer = window.setTimeout(() => {
-      this.hintTimer = 0;
+    this.toastTimer = window.setTimeout(() => {
+      this.toastTimer = 0;
       this.toastHost!.isVisible = false;
     }, 2600);
   }
@@ -4389,12 +4389,14 @@ export class OfflineGame {
     if (g.y >= handRect.y) {
       dd.targetRow = -2;
       dd.index = -1;
+      dd.swapJokerId = undefined;
       this.clearDropHighlight();
     } else {
       const target = this.findDropTarget(g.x, g.y);
       this.highlightDropTarget(target);
       dd.targetRow = target ? target.rowId : undefined;
       dd.index = target ? target.index : undefined;
+      dd.swapJokerId = target && target.swapJokerId !== undefined ? target.swapJokerId : undefined;
     }
   }
 
@@ -4554,6 +4556,36 @@ export class OfflineGame {
         bestCost = cost;
         best = { rowId: fig.rowId, index: origIndex, caretX: gapX, rect: r, valid: nextValid };
       }
+      // Замена джокера: фишка из руки встаёт на место джокера, джокер уходит
+      // в руку. Иначе «9, джокер, 11» + 10 приходилось собирать в два приёма.
+      if (this.dragData.src.kind === 'hand' && !face.is_joker) {
+        for (let j = 0; j < row.tiles.length; j += 1) {
+          const joker = row.tiles[j];
+          if (!joker.is_joker) continue;
+          const jokerFig = fig.figures.find((f) => f.face.id === joker.id);
+          if (!jokerFig) continue;
+          const jr = rectOf(jokerFig.root);
+          if (jr.w <= 0) continue;
+          const gapX = jr.x + jr.w / 2;
+          // Срабатывает только когда курсор реально над джокером: иначе
+          // перехватывались бы соседние вставки.
+          if (Math.abs(pxx - gapX) > jr.w * 0.7) continue;
+          const replaced = [...row.tiles];
+          replaced[j] = face;
+          const replacedValid = replaced.length >= 3 && validateRow(replaced).ok;
+          const rowValid = row.tiles.length >= 3 && validateRow(row.tiles).ok;
+          if (!replacedValid && rowValid) continue;
+          const dy = Math.max(0, r.y - pyy, pyy - (r.y + r.h));
+          // Микро-приоритет замене: курсор прямо над джокером.
+          const cost = Math.abs(pxx - gapX) + dy * 2.5 + (replacedValid ? 0 : 50) - 2;
+          if (cost >= bestCost) continue;
+          bestCost = cost;
+          best = {
+            rowId: fig.rowId, index: j, caretX: gapX, rect: r,
+            valid: replacedValid, swapJokerId: joker.id,
+          };
+        }
+      }
     }
     return best;
   }
@@ -4645,7 +4677,29 @@ export class OfflineGame {
         return;
       }
     }
-    const ok = this.applyDrop(dd.face.id, dd.src, targetRow, index);
+    const swapJokerId = dd.swapJokerId !== undefined ? dd.swapJokerId : -1;
+    let jokerFlight: TileSnapshot | null = null;
+    if (swapJokerId >= 0) {
+      const fig = this.rowFigs.find((item) => item.rowId === targetRow);
+      const jokerFig = fig?.figures.find((f) => f.face.id === swapJokerId);
+      if (jokerFig) {
+        const jr = rectOf(jokerFig.root);
+        if (jr.w > 0 && jr.h > 0) {
+          jokerFlight = { face: jokerFig.face, rect: jr, rowId: targetRow };
+        }
+      }
+    }
+    const ok = this.applyDrop(dd.face.id, dd.src, targetRow, index, swapJokerId);
+    // Подсказка снимается только с тех фишек, что уже ушли из руки на стол:
+    // остальные остаются подсвеченными, даже если игрок пока переставляет
+    // другие фишки.
+    if (ok && this.hintTileIds.size > 0) {
+      const handIds = new Set(this.state!.hand().map((tile) => tile.id));
+      for (const hintedId of [...this.hintTileIds]) {
+        if (!handIds.has(hintedId)) this.hintTileIds.delete(hintedId);
+      }
+    }
+    if (ok && jokerFlight) this.flightOrigins.set(swapJokerId, jokerFlight);
     if (ok && dd.face.is_joker) this.usedJoker = true;
     if (ok && targetRow === this.openRowId) this.openRowId = -1;
     if (ok && dd.src.kind === 'row' && this.state.rowById(dd.src.rowId)?.tiles.length === 0) {
@@ -4758,7 +4812,18 @@ export class OfflineGame {
     window.requestAnimationFrame(tick);
   }
 
-  private applyDrop(tileId: number, src: TileSrc, targetRow: number, index: number): boolean {    if (!this.state) return false;    if (targetRow === -2) {
+  private applyDrop(
+    tileId: number,
+    src: TileSrc,
+    targetRow: number,
+    index: number,
+    swapJokerId = -1,
+  ): boolean {
+    if (!this.state) return false;
+    if (swapJokerId >= 0 && src.kind === 'hand' && targetRow >= 0) {
+      return this.state.replaceJoker(tileId, targetRow, swapJokerId);
+    }
+    if (targetRow === -2) {
       if (src.kind === 'row') return this.state.takeBackToHand(src.rowId, tileId);
       return false;
     }

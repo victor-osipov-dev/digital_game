@@ -1,4 +1,4 @@
-﻿import { Button, Container, Control, Image as GuiImage, Rectangle, ScrollViewer, StackPanel } from '@babylonjs/gui';
+﻿import { Button, Container, Control, Image as GuiImage, Rectangle, ScrollViewer, StackPanel, TextBlock } from '@babylonjs/gui';
 import { appName, t } from '../core/lang';
 import { fs, fsCapped, loadSettings } from '../core/settings';
 import {
@@ -15,6 +15,7 @@ import {
 } from './uiskin';
 import { openAchievementsOverlay, openModesOverlay, openRulesOverlay, openShopOverlay, openStatsOverlay } from './overlays';
 import { openGameSetupOverlay } from './game_setup';
+import { PRESETS, Preset, applyPreset, presetActive } from './presets';
 import { platform } from '../platform';
 import { play } from '../core/audio';
 import {
@@ -35,6 +36,10 @@ import { viewHeight, viewWidth } from './viewport';
 function px1(n: number): string {
   return `${n}px`;
 }
+
+// Цветные кольца вокруг аватаров: игрок и бот визуально различаются.
+const RING_PLAYER = '#5BC46B';
+const RING_BOT = '#A98BE8';
 
 export class MenuScreen {
   private popups!: Container;
@@ -104,6 +109,7 @@ export class MenuScreen {
     this.addHero(col, colW);
     this.addProfileCard(col, colW);
     this.addCheckinCard(col, colW);
+    this.addQuickPresets(col, colW);
 
     // ===== главные действия =====
     const startBtn = mkButton(t('Играть'), { fontSize: fsCapped(22, 1), height: 60, theme: BUTTON_STYLE.green });
@@ -193,6 +199,114 @@ export class MenuScreen {
     bottom.addControl(rulesBtn);
     bottom.addControl(settings);
     col.addControl(bottom);
+  }
+
+  // Готовые составы партии прямо в меню: выбор сохраняется в настройках,
+  // «Играть» запускает уже выбранный состав. Боты нарисованы роботами,
+  // чтобы их нельзя было спутать с игроками.
+  private addQuickPresets(col: StackPanel, colW: number): void {
+    col.addControl(mkLabel(t('Настройки партии'), {
+      color: '#ffffffC0', fontSize: fsCapped(13, 1),
+      height: Math.ceil(fsCapped(13, 1) * 1.5),
+      align: 'left', hAlign: 'left',
+    }));
+    const grid = new StackPanel('menuPresets');
+    grid.isVertical = true;
+    grid.spacing = 10;
+    grid.width = '100%';
+    col.addControl(grid);
+
+    const avatar = Math.max(32, Math.round(fsCapped(16, 1) * 2.1));
+    const titleFont = fsCapped(16, 0);
+    const cards: Array<{ preset: Preset; fill: Rectangle; title: TextBlock }> = [];
+    const paint = (): void => {
+      for (const item of cards) {
+        const active = presetActive(item.preset);
+        item.fill.color = active ? '#FFD54FAA' : '#ffffff22';
+        item.fill.thickness = active ? 2 : 1;
+        item.fill.background = active ? '#FFD54F18' : '#FFFFFF0A';
+        item.title.color = active ? SKIN.gold : '#FFFFFF';
+      }
+    };
+
+    for (const preset of PRESETS) {
+      const card = softPanel({ corner: 12 });
+      card.root.width = '100%';
+      card.root.isPointerBlocker = true;
+      grid.addControl(card.root);
+      const row = hrow(8);
+      row.width = '100%';
+      row.paddingLeft = px(12);
+      row.paddingRight = px(12);
+      card.root.addControl(row);
+
+      const bothRoles = preset.humans > 0 && preset.bots > 0;
+      const totalPeople = preset.humans + preset.bots;
+      const dividerW = bothRoles ? 3 : 0;
+      const childCount = totalPeople + (bothRoles ? 1 : 0);
+      const chipsW = avatar * totalPeople + dividerW + 4 * Math.max(0, childCount - 1);
+      const chips = new StackPanel('menuPresetChips');
+      chips.isVertical = false;
+      chips.spacing = 4;
+      chips.width = px(chipsW);
+      chips.height = px(avatar);
+      chips.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      row.addControl(chips);
+
+      const addChip = (id: string, ring: string): void => {
+        const img = new GuiImage(`menuPresetAvatar${chips.children.length}`, avatarTexture(id, ring));
+        img.width = px(avatar);
+        img.height = px(avatar);
+        img.stretch = GuiImage.STRETCH_FILL;
+        img.isHitTestVisible = false;
+        chips.addControl(img);
+      };
+      for (let i = 0; i < preset.humans; i += 1) addChip('guest', RING_PLAYER);
+      if (bothRoles) {
+        // Заметная линия между людьми и роботами: группы не сливаются.
+        const divider = new Rectangle('menuPresetDivider');
+        divider.width = px(3);
+        divider.height = px(Math.round(avatar * 0.92));
+        divider.cornerRadius = 2;
+        divider.thickness = 0;
+        divider.background = '#FFFFFF99';
+        divider.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        divider.isHitTestVisible = false;
+        chips.addControl(divider);
+      }
+      for (let i = 0; i < preset.bots; i += 1) addChip('robot', RING_BOT);
+
+      const textW = Math.max(80, colW - 24 - chipsW - 10);
+      const titleH = Math.max(
+        Math.ceil(titleFont * 1.5),
+        Math.ceil(estimateWrappedTextHeight(t(preset.title), textW, titleFont)),
+      );
+      card.root.height = px(Math.max(avatar + 30, titleH + 22, 80));
+      const title = mkLabel(t(preset.title), {
+        color: '#FFFFFF', fontSize: titleFont, width: textW, height: titleH,
+        align: 'left', hAlign: 'left', noWrap: false, vAlign: 'center',
+      });
+      row.addControl(title);
+      card.root.onPointerUpObservable.add(() => {
+        play('click');
+        applyPreset(preset);
+        paint();
+      });
+      cards.push({ preset, fill: card.fill, title });
+    }
+    paint();
+
+    // Свой состав: открывает полные настройки партии.
+    const custom = mkButton(t('Свой вариант'), {
+      fontSize: fsCapped(15, 1), height: 46, theme: BUTTON_STYLE.deck,
+    });
+    custom.width = '100%';
+    custom.onPointerUpObservable.clear();
+    custom.onPointerUpObservable.add(() => {
+      play('click');
+      openGameSetupOverlay(this.popups, () => this.host.rebuild());
+    });
+    col.addControl(custom);
   }
 
   // ===== шапка: три фишки веером, название =====

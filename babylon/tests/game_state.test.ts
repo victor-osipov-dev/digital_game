@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameState } from '../src/core/game_state';
-import { tileById } from '../src/core/deck';
+import { CATALOG, tileById } from '../src/core/deck';
 import { validateRow } from '../src/core/rules';
 import { BLACK, BLUE, ORANGE, RED } from '../src/core/tile';
 
@@ -19,6 +19,28 @@ describe('GameState', () => {
     expect(result.win).toBe(true);
     expect(state.last_turn_tile_ids).toEqual(winningTiles);
     expect(state.turn_placed).toHaveLength(0);
+  });
+
+  it('заменяет джокер фишкой из руки одним ходом', () => {
+    const state = GameState.create(2, ['Игрок', 'Бот'], false);
+    const nine = CATALOG.find((tile) => tile.color === BLUE && tile.value === 9)!;
+    const ten = CATALOG.find((tile) => tile.color === BLUE && tile.value === 10)!;
+    const eleven = CATALOG.find((tile) => tile.color === BLUE && tile.value === 11)!;
+    const twelve = CATALOG.find((tile) => tile.color === BLUE && tile.value === 12)!;
+    const joker = CATALOG.find((tile) => tile.is_joker)!;
+    state.players[0].hand = [ten, twelve];
+    const row = state.addRow();
+    row.tiles = [nine, joker, eleven];
+    expect(validateRow(row.tiles).ok).toBe(true);
+
+    // Замена, ломающая готовый ряд, запрещена.
+    expect(state.replaceJoker(twelve.id, row.id, joker.id)).toBe(false);
+
+    expect(state.replaceJoker(ten.id, row.id, joker.id)).toBe(true);
+    expect(row.tiles.map((tile) => tile.id)).toEqual([nine.id, ten.id, eleven.id]);
+    expect(state.hand().map((tile) => tile.id)).toContain(joker.id);
+    expect(state.turn_placed.map((tile) => tile.id)).toEqual([ten.id]);
+    expect(validateRow(row.tiles).ok).toBe(true);
   });
 
   it('создаёт сложную соло-раскладку с сериями и набором', () => {

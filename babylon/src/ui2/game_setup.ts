@@ -1,4 +1,4 @@
-import { Container, Control, Image as GuiImage, InputText, Rectangle, ScrollViewer, StackPanel } from '@babylonjs/gui';
+import { Container, Control, Image as GuiImage, InputText, ScrollViewer, StackPanel } from '@babylonjs/gui';
 import { t } from '../core/lang';
 import {
   BOT_LEVEL_NAMES,
@@ -21,7 +21,6 @@ import {
   dropdownRow,
   enableSmoothScroll,
   endInputSession,
-  estimateWrappedTextHeight,
   focusInputOnTap,
   hrow,
   mkButton,
@@ -42,42 +41,10 @@ import { isSoundEnabled, setSoundEnabled } from '../core/audio';
 
 type Host = import('@babylonjs/gui').Container;
 
-interface Preset {
-  id: string;
-  title: string;
-  humans: number;
-  bots: number;
-}
-
-const PRESETS: Preset[] = [
-  { id: '1v3', title: 'Один против трёх', humans: 1, bots: 3 },
-  { id: '1v1', title: 'Один против бота', humans: 1, bots: 1 },
-  { id: '2local', title: 'Двое на одном устройстве', humans: 2, bots: 0 },
-  { id: '4local', title: 'Четверо на одном устройстве', humans: 4, bots: 0 },
-];
-
 // Цветные кольца вокруг аватаров: игрок и бот визуально различаются
-// в списках и в карточках пресетов.
+// в списках настроек.
 const RING_PLAYER = '#5BC46B';
 const RING_BOT = '#A98BE8';
-
-function presetActive(p: Preset): boolean {
-  const s = loadSettings();
-  if (s.player_count !== p.humans + p.bots) return false;
-  for (let i = 0; i < s.player_count; i += 1) {
-    const shouldBeBot = i >= p.humans;
-    if ((s.player_is_bot[i] === true) !== shouldBeBot) return false;
-  }
-  return true;
-}
-
-function applyPreset(p: Preset, reopen: () => void): void {
-  const total = p.humans + p.bots;
-  setPlayerCount(total);
-  for (let i = 0; i < total; i += 1) setBot(i, i >= p.humans);
-  saveSettings({});
-  reopen();
-}
 
 export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
   const vw = viewWidth();
@@ -144,91 +111,6 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
   scroll.addControl(list);
 
   const S = loadSettings();
-
-  // ===== готовые раскладки: наглядные карточки, а не кнопки =====
-  list.addControl(mkLabel(t('Быстрый старт'), {
-    color: '#ffffffC0', fontSize: fsCapped(13, 1), height: Math.ceil(fsCapped(13, 1) * 1.5),
-    align: 'left', hAlign: 'left',
-  }));
-  const presetGrid = new StackPanel('setupPresets');
-  presetGrid.isVertical = true;
-  presetGrid.spacing = 8;
-  presetGrid.width = '100%';
-  list.addControl(presetGrid);
-  const avatar = Math.max(22, Math.round(fsCapped(14, 1) * 1.9));
-  const presetTextW = Math.max(80, contentWidth - (avatar * 4 + 14) - 26);
-  // Заголовки пресетов — короткие подписи: фиксированный базовый кегль
-  // надёжнее переносится в узкой колонке, чем максимальный масштаб.
-  const presetTitleFont = fsCapped(15, 0);
-  for (const preset of PRESETS) {
-    const active = presetActive(preset);
-    const titleH = Math.max(
-      Math.ceil(presetTitleFont * 1.5),
-      Math.ceil(estimateWrappedTextHeight(t(preset.title), presetTextW, presetTitleFont)),
-    );
-    const card = softPanel({
-      bg: active ? '#FFD54F18' : '#FFFFFF0A',
-      border: active ? '#FFD54FAA' : '#ffffff22',
-      thickness: active ? 2 : 1,
-      corner: 12,
-    });
-    card.root.width = '100%';
-    card.root.height = px(Math.max(56, avatar + 20, titleH + 16));
-    card.root.isPointerBlocker = true;
-    card.root.onPointerUpObservable.add(() => applyPreset(preset, reopen));
-    presetGrid.addControl(card.root);
-
-    const row = hrow(6);
-    row.width = '100%';
-    row.height = '100%';
-    row.paddingLeft = px(10);
-    row.paddingRight = px(10);
-    card.root.addControl(row);
-    const chips = new StackPanel('presetChips');
-    chips.isVertical = false;
-    chips.spacing = 3;
-    const bothRoles = preset.humans > 0 && preset.bots > 0;
-    const dividerW = bothRoles ? 2 : 0;
-    const chipCount = preset.humans + preset.bots + (bothRoles ? 1 : 0);
-    const chipsW = avatar * 4 + dividerW + 3 * Math.max(0, chipCount - 1);
-    chips.width = px(chipsW);
-    chips.height = px(avatar);
-    chips.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    row.addControl(chips);
-    // Аватары: игроки — гость в зелёном кольце, боты — персонажи в
-    // фиолетовом; между группами тонкая черта, чтобы не путались.
-    const addChip = (id: string, ring: string): void => {
-      const img = new GuiImage(`presetAvatar${chips.children.length}`, avatarTexture(id, ring));
-      img.width = px(avatar);
-      img.height = px(avatar);
-      img.stretch = GuiImage.STRETCH_FILL;
-      img.isHitTestVisible = false;
-      chips.addControl(img);
-    };
-    for (let i = 0; i < preset.humans; i += 1) addChip('guest', RING_PLAYER);
-    if (bothRoles) {
-      const divider = new Rectangle('presetRoleDivider');
-      divider.width = px(2);
-      divider.height = px(Math.round(avatar * 0.74));
-      divider.thickness = 0;
-      divider.background = '#FFFFFF3D';
-      divider.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-      divider.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
-      divider.isHitTestVisible = false;
-      chips.addControl(divider);
-    }
-    for (let i = 0; i < preset.bots; i += 1) {
-      addChip(botCharacterFor(i, S.bot_level).id, RING_BOT);
-    }
-
-    const textW = presetTextW;
-    const title = mkLabel(t(preset.title), {
-      color: active ? SKIN.gold : '#FFFFFF', fontSize: presetTitleFont, width: textW,
-      height: titleH, align: 'left', hAlign: 'left', noWrap: false, vAlign: 'top',
-    });
-    title.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    row.addControl(title);
-  }
 
   // ===== игроки =====
   const countRow = dropdownRow(t('Игроков:'), ctx, {

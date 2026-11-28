@@ -62,18 +62,20 @@ export class TileFigure {
     // тени появлялся острый «клин» в углу.
     const corner = clampInt(Math.round((ts.x * 18) / 160), 3, 16);
 
-    // Тень под фишкой: отдельный слой, чтобы не размывать саму текстуру.
+    // Тень под фишкой: повторяет силуэт тела фишки, а не весь прозрачный
+    // прямоугольник текстуры. Иначе из-под карточки торчал острый чёрный
+    // блок — особенно заметный на тёмных фишках.
     const shadow = new Rectangle('tileShadow');
-    shadow.width = '100%';
-    shadow.height = '100%';
+    shadow.width = px(Math.round(ts.x * 0.97));
+    shadow.height = px(Math.round(ts.y * 0.97));
     shadow.cornerRadius = corner;
     shadow.thickness = 0;
     shadow.background = '#000000';
-    shadow.alpha = 0.30;
-    shadow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
-    shadow.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    shadow.top = px(Math.max(2, Math.round(ts.y * 0.045)));
-    shadow.left = px(Math.max(1, Math.round(ts.x * 0.02)));
+    shadow.alpha = 0.24;
+    shadow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    shadow.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    shadow.left = px(Math.max(1, Math.round(ts.x * 0.03)));
+    shadow.top = px(Math.max(2, Math.round(ts.y * 0.025)));
     shadow.isHitTestVisible = false;
     shadow.isPointerBlocker = false;
     root.addControl(shadow);
