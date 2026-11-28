@@ -461,28 +461,91 @@ export function enableSmoothScroll(sc: ScrollViewer, axis: ScrollAxis = 'vertica
   }));
 }
 
+let textMeasureCanvas: HTMLCanvasElement | null = null;
+
+function textMeasureContext(): CanvasRenderingContext2D | null {
+  if (!textMeasureCanvas) textMeasureCanvas = document.createElement('canvas');
+  return textMeasureCanvas.getContext('2d');
+}
+
+// Babylon TextBlock при переносе сравнивает не advance-width, а сумму
+// actualBoundingBoxLeft/Right. Из-за этой разницы строка у границы ширины
+// могла считаться одной в нашей оценке и двумя в реальном рендере — тогда
+// описание наезжало на название. Считаем так же, как Babylon.
+function textPixelWidth(context: CanvasRenderingContext2D, text: string): number {
+  const metrics = context.measureText(text);
+  if (metrics.actualBoundingBoxLeft !== undefined && metrics.actualBoundingBoxRight !== undefined) {
+    return Math.abs(metrics.actualBoundingBoxLeft) + Math.abs(metrics.actualBoundingBoxRight);
+  }
+  return metrics.width;
+}
+
+const lineHeightCache = new Map<number, number>();
+
+// Высота строки у Babylon — это integer-высота «Hg» в текущем шрифте
+// (engine.getFontOffset), а не fontSize × 1.38. Прежняя формула давала
+// запас почти в половину кегля на строку: между названием и описанием
+// появлялись неестественно большие отступы.
+function textLineHeight(fontSize: number): number {
+  const cached = lineHeightCache.get(fontSize);
+  if (cached !== undefined) return cached;
+  let height = Math.ceil(fontSize * 1.3);
+  if (typeof document !== 'undefined' && document.body) {
+    const probeText = document.createElement('span');
+    probeText.textContent = 'Hg';
+    probeText.style.font = `normal ${fontSize}px ${FONT}`;
+    const probeBlock = document.createElement('div');
+    probeBlock.style.display = 'inline-block';
+    probeBlock.style.width = '1px';
+    probeBlock.style.height = '0px';
+    probeBlock.style.verticalAlign = 'bottom';
+    const probe = document.createElement('div');
+    probe.style.whiteSpace = 'nowrap';
+    probe.appendChild(probeText);
+    probe.appendChild(probeBlock);
+    try {
+      document.body.appendChild(probe);
+      height = Math.max(1, Math.round(probeBlock.getBoundingClientRect().top - probeText.getBoundingClientRect().top));
+    } catch {
+      /* остаётся приблизительная высота */
+    } finally {
+      probe.remove();
+    }
+  }
+  lineHeightCache.set(fontSize, height);
+  return height;
+}
+
 export function estimateWrappedTextHeight(text: string, width: number, fontSize: number): number {
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d');
-  if (!context) return Math.ceil(text.length * fontSize * 0.08 + fontSize * 1.5);
-  context.font = `${fontSize}px Arial`;
+  if (!text) return 0;
+  const context = textMeasureContext();
+  if (!context || width <= 0) return textLineHeight(fontSize);
+  context.font = `normal ${fontSize}px ${FONT}`;
   let lines = 0;
   for (const paragraph of text.split('\n')) {
-    const words = paragraph.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0) { lines += 1; continue; }
-    let line = '';
-    for (const word of words) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (line && context.measureText(candidate).width > width) {
+    // Перенос как в TextBlock._parseLineWordWrap: первая строка — первое слово.
+    const words = paragraph.split(' ');
+    let line = words[0] ?? '';
+    for (let n = 1; n < words.length; n += 1) {
+      const candidate = `${line} ${words[n]}`;
+      if (textPixelWidth(context, candidate) > width) {
         lines += 1;
-        line = word;
+        line = words[n];
       } else {
         line = candidate;
       }
     }
     lines += 1;
   }
-  return Math.ceil(lines * fontSize * 1.38 + fontSize * 0.5);
+  return Math.ceil(lines * textLineHeight(fontSize));
+}
+
+// Подобрать кегль под доступную ширину: заголовки не должны обрезаться
+// справа при максимальном размере текста.
+export function fitTextFontSize(text: string, maxWidth: number, preferred: number, min = 11): number {
+  let size = Math.max(min, Math.round(preferred));
+  while (size > min && measureTextWidth(text, size) > maxWidth) size -= 1;
+  return size;
 }
 
 // TextBlock.WordWrap разбивает строки по пробелам, но не умеет переносить

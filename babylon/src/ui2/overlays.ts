@@ -12,6 +12,7 @@ import {
   dropdownRow,
   enableSmoothScroll,
   estimateWrappedTextHeight,
+  fitTextFontSize,
   hrow,
   measureTextWidth,
   mkButton,
@@ -643,7 +644,9 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
   const vh = viewHeight();
   const panelWidth = Math.min(vw - 24, 460);
   const panelHeight = Math.min(vh - 24, 640);
-  const contentWidth = Math.max(140, panelWidth - 56);
+  // Совпадает с фактической шириной списка внутри ScrollViewer (панель
+  // минус отступы и полоса прокрутки).
+  const contentWidth = Math.max(140, panelWidth - 32);
   const host = parent as import('@babylonjs/gui').Container;
   const { overlay, close } = modalOverlay(host, 'shopOverlay', { zIndex: 820 });
   const panel = softPanel({
@@ -662,11 +665,29 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
   pcol.paddingBottom = px(10);
   panel.root.addControl(pcol);
 
+  const coinFont = fs(17);
+  // Запас под максимальное число монет, чтобы счётчик не наезжал на заголовок.
+  const coinW = Math.max(
+    90,
+    Math.ceil(measureTextWidth(`● ${coins()}`, coinFont)) + 12,
+    Math.ceil(measureTextWidth('● 99999', coinFont)) + 12,
+  );
+  const shopHeadMaxW = Math.max(80, contentWidth - coinW - 8);
+  // При большом размере текста «Магазин» обрезался справа: уменьшаем кегль
+  // до ширины, которая реально помещается рядом со счётчиком монет.
+  const shopHeadFont = fitTextFontSize(t('Магазин'), shopHeadMaxW, fs(21), 12);
+  const headH = Math.max(34, Math.ceil(shopHeadFont * 1.3), Math.ceil(coinFont * 1.3));
   const head = hrow(8);
   head.width = '100%';
-  head.height = px(34);
-  head.addControl(mkLabel(t('Магазин'), { color: SKIN.gold, fontSize: fs(21), width: Math.max(80, contentWidth - 120), align: 'left', hAlign: 'left' }));
-  const coinsLabel = mkLabel(`● ${coins()}`, { color: '#FFE9B0', fontSize: fs(17), width: 110, align: 'right', hAlign: 'right' });
+  head.height = px(headH);
+  head.addControl(mkLabel(t('Магазин'), {
+    color: SKIN.gold, fontSize: shopHeadFont, width: shopHeadMaxW,
+    height: headH, align: 'left', hAlign: 'left', vAlign: 'center',
+  }));
+  const coinsLabel = mkLabel(`● ${coins()}`, {
+    color: '#FFE9B0', fontSize: coinFont, width: coinW,
+    height: headH, align: 'right', hAlign: 'right', vAlign: 'center',
+  });
   head.addControl(coinsLabel);
   pcol.addControl(head);
 
@@ -711,7 +732,7 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
   scroll.thickness = 0;
   scroll.barSize = 4;
   scroll.width = '100%';
-  scroll.height = px(Math.max(100, panelHeight - 34 - previewH - 12 - closeH - 40));
+  scroll.height = px(Math.max(100, panelHeight - headH - previewH - 12 - closeH - 40));
   pcol.addControl(scroll);
   enableSmoothScroll(scroll);
   const list = new StackPanel('shopList');
@@ -949,7 +970,10 @@ export function openAchievementsOverlay(parent: Host): void {
   const vh = viewHeight();
   const panelWidth = Math.min(vw - 24, 460);
   const panelHeight = Math.min(vh - 24, 640);
-  const contentWidth = Math.max(140, panelWidth - 56);
+  // Ширина списка внутри ScrollViewer: панель минус боковые отступы и
+  // полоса прокрутки. Раньше здесь было на 24 px меньше реальной ширины,
+  // из-за чего перенос текста не совпадал с рендером у границы строки.
+  const contentWidth = Math.max(140, panelWidth - 32);
   const host = parent as import('@babylonjs/gui').Container;
   const { overlay, close } = modalOverlay(host, 'achOverlay', { zIndex: 820 });
   const panel = softPanel({
@@ -969,18 +993,21 @@ export function openAchievementsOverlay(parent: Host): void {
   panel.root.addControl(pcol);
 
   const unlocked = ACHIEVEMENTS.filter((a) => isUnlocked(a.id)).length;
-  const achHeadFont = fs(21);
   const achCountFont = fs(15);
   const achCountText = t('%d из %d', unlocked, ACHIEVEMENTS.length);
-  // Ширину счётчика считаем от кегля: при максимальном масштабе
-  // «10 из 17» иначе не помещается, а фиксированная высота обрезает строку.
-  const achCountW = Math.max(96, Math.ceil(achCountFont * 0.62 * achCountText.length) + 12);
-  const achHeadH = Math.max(34, Math.ceil(achHeadFont * 1.4), Math.ceil(achCountFont * 1.4));
+  // Ширину счётчика считаем по фактическому тексту: при максимальном
+  // масштабе «10 из 17» не помещается и обрезается справа.
+  const achCountW = Math.max(72, Math.ceil(measureTextWidth(achCountText, achCountFont)) + 12);
+  const achHeadMaxW = Math.max(80, contentWidth - achCountW - 8);
+  // Заголовок не должен обрезаться: при крупном тексте уменьшаем кегль
+  // ровно настолько, чтобы «Достижения» поместились целиком.
+  const achHeadFont = fitTextFontSize(t('Достижения'), achHeadMaxW, fs(21), 12);
+  const achHeadH = Math.max(34, Math.ceil(achHeadFont * 1.3), Math.ceil(achCountFont * 1.3));
   const head = hrow(8);
   head.width = '100%';
   head.height = px(achHeadH);
   head.addControl(mkLabel(t('Достижения'), {
-    color: SKIN.gold, fontSize: achHeadFont, width: Math.max(80, panelWidth - 28 - achCountW - 8),
+    color: SKIN.gold, fontSize: achHeadFont, width: achHeadMaxW,
     height: achHeadH, align: 'left', hAlign: 'left', vAlign: 'center',
   }));
   head.addControl(mkLabel(achCountText, {
@@ -1017,25 +1044,26 @@ export function openAchievementsOverlay(parent: Host): void {
     // описание наезжало на неё, а длинные названия резались справа.
     const rewardFont = fsCapped(12, 1);
     const rewardText = got ? t('Получено') : `+${a.reward}`;
-    const rewardW = Math.max(52, Math.ceil(measureTextWidth(rewardText, rewardFont)) + 8);
-    const textW = Math.max(80, contentWidth - 48 - rewardW - 12);
-    const titleH = Math.max(
-      Math.ceil(titleFont * 1.3),
-      Math.ceil(estimateWrappedTextHeight(titleText, textW, titleFont)),
-    );
-    const descH = Math.max(18, Math.ceil(estimateWrappedTextHeight(descText, textW, descFont)));
+    const rewardW = Math.max(52, Math.ceil(measureTextWidth(rewardText, rewardFont)) + 10);
+    // 48 px — иконка, 8 px — правый отступ. Название получает всю
+    // оставшуюся ширину и не наезжает на «Получено»/«+N».
+    const textW = Math.max(80, contentWidth - 48 - rewardW - 14);
+    // Высоты берём из реального переноса строк, без запаса в полкегля:
+    // иначе между названием и описанием появлялись большие пустые промежутки.
+    const titleH = Math.max(1, Math.ceil(estimateWrappedTextHeight(titleText, textW, titleFont)));
+    const descH = descText ? Math.ceil(estimateWrappedTextHeight(descText, textW, descFont)) : 0;
     const prog = got ? null : achievementProgress(a.id);
     const barH = prog ? 7 : 0;
     // Подпись «X/Y» растёт вместе с текстом: раньше её высота была
     // привязана к полоске (13 px), и при крупном шрифте цифры резались
     // сверху и снизу.
     const countFont = fs(10);
-    const countH = prog ? Math.max(barH + 6, Math.ceil(countFont * 1.4)) : 0;
+    const countH = prog ? Math.max(barH + 6, Math.ceil(countFont * 1.3)) : 0;
     const countText = prog ? `${Math.min(prog.have, prog.need)}/${prog.need}` : '';
     // «0/1000» при крупном шрифте шире фиксированных 56 px и резалось слева.
-    const countW = prog ? Math.max(56, Math.ceil(countFont * 0.62 * countText.length) + 8) : 0;
+    const countW = prog ? Math.max(48, Math.ceil(measureTextWidth(countText, countFont)) + 8) : 0;
     const progH = Math.max(barH, countH);
-    const rowH = Math.max(88, titleH + descH + (prog ? 6 + progH + 6 : 0) + 20);
+    const rowH = Math.max(56, titleH + 3 + descH + (prog ? 6 + progH + 6 : 0) + 20);
     row.root.height = px(rowH);
     list.addControl(row.root);
     const textTop = Math.round((rowH - (titleH + 3 + descH + (prog ? 6 + progH : 0))) / 2);
@@ -1053,14 +1081,16 @@ export function openAchievementsOverlay(parent: Host): void {
     title.top = px(textTop);
     title.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     row.root.addControl(title);
-    const desc = mkLabel(descText, {
-      fontSize: descFont, color: '#ffffff9C', width: textW, height: descH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
-    });
-    desc.left = px(48);
-    desc.top = px(textTop + titleH + 3);
-    desc.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    row.root.addControl(desc);
+    if (descText) {
+      const desc = mkLabel(descText, {
+        fontSize: descFont, color: '#ffffff9C', width: textW, height: descH,
+        align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
+      });
+      desc.left = px(48);
+      desc.top = px(textTop + titleH + 3);
+      desc.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      row.root.addControl(desc);
+    }
     if (prog) {
       // Полоска прогресса: видно, сколько осталось до достижения.
       const trackW = Math.max(60, textW - countW - 8);
