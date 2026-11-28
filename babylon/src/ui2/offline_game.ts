@@ -3605,7 +3605,9 @@ export class OfflineGame {
       try {
         // Прокручиваем к новому ряду только если стол действительно выше окна:
         // при коротком столе значение 1 сдвигало бы содержимое из вида.
-        if (this.rowsScroll.verticalBar.isVisible) this.rowsScroll.verticalBar.value = 1;
+        if (this.rowsScroll.verticalBar.isVisible) {
+          scrollViewerByPixels(this.rowsScroll, 'vertical', 100000);
+        }
       } catch {
         /* скролл ещё не готов — не критично */
       }

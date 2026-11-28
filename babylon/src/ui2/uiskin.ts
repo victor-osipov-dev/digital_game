@@ -147,7 +147,27 @@ export function scrollViewerByPixels(sc: ScrollViewer, axis: ScrollAxis, deltaPx
   if (range <= 0) return 0;
   const before = bar.value;
   bar.value = Math.max(0, Math.min(1, before + deltaPx / range));
+  invalidateScrollHost(sc);
   return (bar.value - before) * range;
+}
+
+// Прокрутка двигает содержимое ScrollViewer без перерисовки всего экрана.
+// При включённой оптимизации частичной перерисовки Babylon очищает только
+// область перетаскиваемой фишки и не перерисовывает уехавшие ряды — стол
+// «стирается» вслед за фишкой и может остаться пустым. На каждый шаг
+// прокрутки просим полную перерисовку: это дешевле, чем пропавшие фишки.
+function invalidateScrollHost(sc: ScrollViewer): void {
+  const host = sc.host as unknown as {
+    markAsDirty?: () => void;
+    invalidateRect?: (minX: number, minY: number, maxX: number, maxY: number) => void;
+    getSize?: () => { width: number; height: number };
+  };
+  if (!host) return;
+  host.markAsDirty?.();
+  const size = host.getSize?.();
+  if (size && host.invalidateRect) {
+    host.invalidateRect(0, 0, Math.max(0, size.width - 1), Math.max(0, size.height - 1));
+  }
 }
 
 // Единый инерционный скролл для мыши и touch. Babylon GUI не даёт нативной
@@ -166,6 +186,7 @@ export function enableSmoothScroll(sc: ScrollViewer, axis: ScrollAxis = 'vertica
   const setValue = (value: number): void => {
     const next = Math.max(0, Math.min(1, value));
     bar.value = next;
+    invalidateScrollHost(sc);
   };
   // Доступная для прокрутки область в пикселях: высота содержимого минус
   // высота окна просмотра. Перевод пунктов бара (0…1) в реальные пиксели
