@@ -13,6 +13,7 @@ import {
   enableSmoothScroll,
   estimateWrappedTextHeight,
   hrow,
+  measureTextWidth,
   mkButton,
   mkLabel,
   modalOverlay,
@@ -697,7 +698,7 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
   previewTiles.top = px(Math.round((previewH - 30 - 26) / 2) + 4);
   previewTiles.isHitTestVisible = false;
   preview.root.addControl(previewTiles);
-  const previewCap = mkLabel(t('Нажмите «Пример», чтобы увидеть оформление'), {
+  const previewCap = mkLabel(t('Нажмите «Пример»'), {
     color: '#ffffffA8', fontSize: fs(11), width: contentWidth, height: Math.ceil(fs(11) * 1.5),
     align: 'center', hAlign: 'center', vAlign: 'bottom', noWrap: true,
   });
@@ -748,7 +749,7 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
       palette = 'amber';
     }
     if (item.kind === 'remove_ads') {
-      previewCap.text = t('Без рекламы: баннеры и вставки не появятся');
+      previewCap.text = t('Реклама отключена');
       return;
     }
     applyPreview(theme, palette, t('%s · примерка', t(item.title)));
@@ -781,20 +782,32 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
       const titleText = t(item.title);
       const descText = t(item.desc);
       const canPreview = item.kind !== 'remove_ads';
-      const textW = contentWidth - (canPreview ? 200 : 130);
-      const titleH = Math.max(20, Math.ceil(titleFont * 1.3));
+      // На телефоне кнопки сбоку оставляют тексту меньше 100 px, и названия
+      // резались справа. В узкой панели уводим кнопки под текст.
+      const stacked = contentWidth < 380;
+      const textW = stacked
+        ? contentWidth - 20
+        : contentWidth - (canPreview ? 200 : 130);
+      const titleH = stacked
+        ? Math.max(
+          Math.ceil(titleFont * 1.3),
+          Math.ceil(estimateWrappedTextHeight(titleText, textW, titleFont)),
+        )
+        : Math.max(20, Math.ceil(titleFont * 1.3));
       const descH = Math.max(18, Math.ceil(estimateWrappedTextHeight(descText, textW, descFont)));
-      const rowH = Math.max(80, titleH + descH + 18);
+      const rowH = stacked
+        ? 10 + titleH + 3 + descH + 8 + 40 + 10
+        : Math.max(80, titleH + descH + 18);
       row.root.height = px(rowH);
       list.addControl(row.root);
       const box = new Container('shopRow');
       box.width = px(contentWidth);
       box.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
       row.root.addControl(box);
-      const textTop = Math.round((rowH - (titleH + 3 + descH)) / 2);
+      const textTop = stacked ? 10 : Math.round((rowH - (titleH + 3 + descH)) / 2);
       const title = mkLabel(titleText, {
         fontSize: titleFont, color: current ? SKIN.gold : '#ffffff', width: textW, height: titleH,
-        align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
+        align: 'left', hAlign: 'left', vAlign: 'top', noWrap: !stacked,
       });
       title.left = px(10);
       title.top = px(textTop);
@@ -815,8 +828,11 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
           theme: { bg: '#26303FCC', hover: '#46566D', press: '#1E2733', border: '#ffffff22' },
         });
         pv.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
-        pv.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        pv.verticalAlignment = stacked
+          ? Control.VERTICAL_ALIGNMENT_BOTTOM
+          : Control.VERTICAL_ALIGNMENT_CENTER;
         pv.left = px(-128);
+        pv.top = px(stacked ? -10 : 0);
         pv.onPointerUpObservable.clear();
         pv.onPointerUpObservable.add(() => previewFor(item));
         box.addControl(pv);
@@ -853,8 +869,11 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
             : BUTTON_STYLE.green,
       });
       btn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
-      btn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      btn.verticalAlignment = stacked
+        ? Control.VERTICAL_ALIGNMENT_BOTTOM
+        : Control.VERTICAL_ALIGNMENT_CENTER;
       btn.left = px(-8);
+      btn.top = px(stacked ? -10 : 0);
       btn.isEnabled = enabled;
       btn.onPointerUpObservable.clear();
       btn.onPointerUpObservable.add(() => {
@@ -994,8 +1013,16 @@ export function openAchievementsOverlay(parent: Host): void {
     const descFont = fsCapped(11, 1);
     const titleText = t(a.title);
     const descText = t(a.desc);
-    const textW = contentWidth - 90;
-    const titleH = Math.max(20, Math.ceil(titleFont * 1.3));
+    // Правая колонка «Получено» / «+N» получает собственную ширину, иначе
+    // описание наезжало на неё, а длинные названия резались справа.
+    const rewardFont = fsCapped(12, 1);
+    const rewardText = got ? t('Получено') : `+${a.reward}`;
+    const rewardW = Math.max(52, Math.ceil(measureTextWidth(rewardText, rewardFont)) + 8);
+    const textW = Math.max(80, contentWidth - 48 - rewardW - 12);
+    const titleH = Math.max(
+      Math.ceil(titleFont * 1.3),
+      Math.ceil(estimateWrappedTextHeight(titleText, textW, titleFont)),
+    );
     const descH = Math.max(18, Math.ceil(estimateWrappedTextHeight(descText, textW, descFont)));
     const prog = got ? null : achievementProgress(a.id);
     const barH = prog ? 7 : 0;
@@ -1020,7 +1047,7 @@ export function openAchievementsOverlay(parent: Host): void {
     row.root.addControl(icon);
     const title = mkLabel(titleText, {
       fontSize: titleFont, color: got ? '#DDFFE2' : '#ffffffC0', width: textW, height: titleH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
     });
     title.left = px(48);
     title.top = px(textTop);
@@ -1073,8 +1100,9 @@ export function openAchievementsOverlay(parent: Host): void {
       count.isHitTestVisible = false;
       row.root.addControl(count);
     }
-    const reward = mkLabel(got ? t('Получено') : `+${a.reward}`, {
-      fontSize: fsCapped(12, 1), color: got ? '#9BE7A5' : '#FFD54F', width: 80, height: 22,
+    const reward = mkLabel(rewardText, {
+      fontSize: rewardFont, color: got ? '#9BE7A5' : '#FFD54F', width: rewardW,
+      height: Math.max(22, Math.ceil(rewardFont * 1.5)),
       align: 'right', hAlign: 'right', vAlign: 'center',
     });
     reward.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;

@@ -60,7 +60,7 @@ import {
 import { openRulesOverlay, openSettingsOverlay } from './overlays';
 import { platform, withInterstitial } from '../platform';
 import { play } from '../core/audio';
-import { measureTextWidth } from './menu_screen';
+import { measureTextWidth } from './uiskin';
 import { viewHeight, viewWidth } from './viewport';
 import type { OfflineHost } from './ports';
 import type { DraftMsg, GameEnvelope, GameErrorMsg, GameView } from '../net/protocol';

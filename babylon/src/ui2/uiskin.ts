@@ -526,6 +526,11 @@ function textWidthPx(text: string, size: number): number {
   return ctx.measureText(text).width;
 }
 
+/** Ширина строки для раскладки: общая утилита для всех экранов. */
+export function measureTextWidth(text: string, fontSize: number): number {
+  return textWidthPx(text, fontSize);
+}
+
 // Если палец/мышь отжались ВНЕ кнопки, Babylon не шлёт ей pointerup: она
 // остаётся «зажатой» — фон не возвращается. Глобальный слушатель сбрасывает
 // фон таких кнопок.

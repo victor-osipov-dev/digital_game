@@ -6,6 +6,7 @@ import {
   enableSmoothScroll,
   estimateWrappedTextHeight,
   hrow,
+  measureTextWidth,
   mkButton,
   mkLabel,
   SKIN,
@@ -779,14 +780,4 @@ function fitFontSize(text: string, avail: number, base: number): number {
     size -= 1;
   }
   return size;
-}
-
-const measureCanvas: { c: HTMLCanvasElement | null } = { c: null };
-
-export function measureTextWidth(text: string, fontSize: number): number {
-  if (measureCanvas.c === null) measureCanvas.c = document.createElement('canvas');
-  const ctx = measureCanvas.c.getContext('2d');
-  if (!ctx) return fontSize * text.length * 0.6;
-  ctx.font = `${fontSize}px Arial`;
-  return ctx.measureText(text).width;
 }

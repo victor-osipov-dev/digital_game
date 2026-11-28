@@ -41,7 +41,7 @@ import {
   px,
   wrapTextToWidth,
 } from './uiskin';
-import { measureTextWidth } from './menu_screen';
+import { measureTextWidth } from './uiskin';
 import { viewHeight, viewWidth } from './viewport';
 import { platform } from '../platform';
 import { showDomToast } from './dom_toast';

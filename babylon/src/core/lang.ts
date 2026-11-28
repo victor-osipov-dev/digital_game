@@ -605,6 +605,8 @@ const EN: Record<string, string> = {
   'Достижения %d/%d': 'Achievements %d/%d',
   'Настройки партии': 'Game settings',
   'Свой вариант': 'Custom setup',
+  'Нажмите «Пример»': 'Tap "Preview"',
+  'Реклама отключена': 'Ads disabled',
   'Скрыть настройки': 'Hide settings',
   'Руммикуб · числа и цвета': 'Rummikub · numbers and colors',
   'Для тренировки мозга': 'For brain training',
