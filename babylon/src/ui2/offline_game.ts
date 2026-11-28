@@ -4528,8 +4528,13 @@ export class OfflineGame {
       if (fig.empty) {
         const gapX = this.insertionX(fig, [], 0);
         const dy = Math.max(0, r.y - pyy, pyy - (r.y + r.h));
+        // Внутри пустого ряда бросок всегда адресован ему: раньше соседний
+        // ряд перехватывал почти всю площадь, и попасть в новый ряд можно
+        // было только точно в его центр.
+        const inside = pxx >= r.x - 8 && pxx <= r.x + r.w + 8
+          && pyy >= r.y - 12 && pyy <= r.y + r.h + 12;
         // Пустой ряд — запасной вариант: существующий подходящий важнее.
-        const cost = Math.abs(pxx - gapX) + dy * 2.5 + 160;
+        const cost = inside ? 6 : Math.abs(pxx - gapX) + dy * 2.5 + 160;
         if (cost < bestCost) {
           bestCost = cost;
           best = { rowId: fig.rowId, index: 0, caretX: gapX, rect: r, valid: true };

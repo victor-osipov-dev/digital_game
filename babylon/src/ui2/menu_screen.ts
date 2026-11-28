@@ -112,6 +112,15 @@ export class MenuScreen {
     this.addCheckinCard(col, colW);
     this.addQuickPresets(col, colW);
 
+    // Отдельный отступ между блоком настроек состава и кнопкой «Играть»:
+    // общий spacing колонки для этого маловат.
+    const actionGap = new Container('menuActionGap');
+    actionGap.width = '100%';
+    actionGap.height = px(10);
+    actionGap.isHitTestVisible = false;
+    actionGap.isPointerBlocker = false;
+    col.addControl(actionGap);
+
     // ===== главные действия =====
     const startBtn = mkButton(t('Играть'), { fontSize: fsCapped(22, 1), height: 60, theme: BUTTON_STYLE.green });
     startBtn.width = '100%';
