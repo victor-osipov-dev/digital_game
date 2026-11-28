@@ -959,12 +959,23 @@ export function openAchievementsOverlay(parent: Host): void {
   panel.root.addControl(pcol);
 
   const unlocked = ACHIEVEMENTS.filter((a) => isUnlocked(a.id)).length;
+  const achHeadFont = fs(21);
+  const achCountFont = fs(15);
+  const achCountText = t('%d из %d', unlocked, ACHIEVEMENTS.length);
+  // Ширину счётчика считаем от кегля: при максимальном масштабе
+  // «10 из 17» иначе не помещается, а фиксированная высота обрезает строку.
+  const achCountW = Math.max(96, Math.ceil(achCountFont * 0.62 * achCountText.length) + 12);
+  const achHeadH = Math.max(34, Math.ceil(achHeadFont * 1.4), Math.ceil(achCountFont * 1.4));
   const head = hrow(8);
   head.width = '100%';
-  head.height = px(34);
-  head.addControl(mkLabel(t('Достижения'), { color: SKIN.gold, fontSize: fs(21), width: Math.max(80, contentWidth - 110), align: 'left', hAlign: 'left' }));
-  head.addControl(mkLabel(t('%d из %d', unlocked, ACHIEVEMENTS.length), {
-    color: '#FFE9B0', fontSize: fs(15), width: 100, align: 'right', hAlign: 'right',
+  head.height = px(achHeadH);
+  head.addControl(mkLabel(t('Достижения'), {
+    color: SKIN.gold, fontSize: achHeadFont, width: Math.max(80, panelWidth - 28 - achCountW - 8),
+    height: achHeadH, align: 'left', hAlign: 'left', vAlign: 'center',
+  }));
+  head.addControl(mkLabel(achCountText, {
+    color: '#FFE9B0', fontSize: achCountFont, width: achCountW,
+    height: achHeadH, align: 'right', hAlign: 'right', vAlign: 'center',
   }));
   pcol.addControl(head);
 
@@ -973,7 +984,7 @@ export function openAchievementsOverlay(parent: Host): void {
   scroll.thickness = 0;
   scroll.barSize = 4;
   scroll.width = '100%';
-  scroll.height = px(Math.max(120, panelHeight - 34 - closeH - 40));
+  scroll.height = px(Math.max(120, panelHeight - achHeadH - closeH - 40));
   pcol.addControl(scroll);
   enableSmoothScroll(scroll);
   const list = new StackPanel('achList');
@@ -1002,6 +1013,9 @@ export function openAchievementsOverlay(parent: Host): void {
     // сверху и снизу.
     const countFont = fs(10);
     const countH = prog ? Math.max(barH + 6, Math.ceil(countFont * 1.4)) : 0;
+    const countText = prog ? `${Math.min(prog.have, prog.need)}/${prog.need}` : '';
+    // «0/1000» при крупном шрифте шире фиксированных 56 px и резалось слева.
+    const countW = prog ? Math.max(56, Math.ceil(countFont * 0.62 * countText.length) + 8) : 0;
     const progH = Math.max(barH, countH);
     const rowH = Math.max(88, titleH + descH + (prog ? 6 + progH + 6 : 0) + 20);
     row.root.height = px(rowH);
@@ -1031,7 +1045,7 @@ export function openAchievementsOverlay(parent: Host): void {
     row.root.addControl(desc);
     if (prog) {
       // Полоска прогресса: видно, сколько осталось до достижения.
-      const trackW = Math.max(60, textW - 62);
+      const trackW = Math.max(60, textW - countW - 8);
       const barTop = textTop + titleH + 3 + descH + 6 + Math.round((progH - barH) / 2);
       const track = new Rectangle('achProgressBg');
       track.width = px(trackW);
@@ -1057,8 +1071,8 @@ export function openAchievementsOverlay(parent: Host): void {
       fill.top = px(barTop);
       fill.isHitTestVisible = false;
       row.root.addControl(fill);
-      const count = mkLabel(`${Math.min(prog.have, prog.need)}/${prog.need}`, {
-        fontSize: countFont, color: '#ffffff80', width: 56, height: countH,
+      const count = mkLabel(countText, {
+        fontSize: countFont, color: '#ffffff80', width: countW, height: countH,
         align: 'right', hAlign: 'right', vAlign: 'center',
       });
       count.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
@@ -1156,9 +1170,8 @@ function modeArt(mode: PlayMode, size: number): Container {
       width: 18, height: 18, align: 'center', hAlign: 'left', vAlign: 'center',
     });
     star.left = px(Math.round((size - barW) / 2 + barW - 9));
-    // Чуть выше центра полосы: звёздочка должна стоять на шкале, а не
-    // «свисать» под ней (оптический центр глифа ниже геометрического).
-    star.top = px(barY - 8);
+    // Чуть выше центра полосы, но не так высоко, как в прошлой правке.
+    star.top = px(barY - 5);
     star.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     star.isHitTestVisible = false;
     root.addControl(star);

@@ -424,24 +424,30 @@ function tileBody(ctx: CanvasRenderingContext2D, face: TileFace, palette: TilePa
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Углубление внизу, как на обложке.
-  ctx.beginPath();
-  ctx.arc(W / 2 - 2, H - 40, 14, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(120, 96, 58, 0.10)';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(W / 2 - 2, H - 39, 14, Math.PI * 0.15, Math.PI * 1.05);
-  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  // Углубление внизу, как на обложке. В цветной палитре его нет:
+  // на ярком фоне кружок выглядит обрезанным и только мешает числу.
+  if (palette !== 'color') {
+    ctx.beginPath();
+    ctx.arc(W / 2 - 2, H - 40, 14, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(120, 96, 58, 0.10)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(W / 2 - 2, H - 39, 14, Math.PI * 0.15, Math.PI * 1.05);
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Без кружка число можно опустить к настоящему центру фишки.
+  const numberY = palette === 'color' ? H / 2 : H / 2 - 8;
 
   if (face.is_joker) {
-    drawStar(ctx, W / 2 - 2, H / 2 - 8, 42);
+    drawStar(ctx, W / 2 - 2, numberY, 42);
     return;
   }
 
   const ink = palette === 'color' ? '#FFFFFF' : (face.color === 2 ? '#23262B' : colorHex(face.color));
-  drawNumber(ctx, String(face.value), W / 2 - 2, H / 2 - 8, ink, palette === 'color');
+  drawNumber(ctx, String(face.value), W / 2 - 2, numberY, ink, palette === 'color');
 }
 
 function drawMarbleVeins(ctx: CanvasRenderingContext2D): void {
