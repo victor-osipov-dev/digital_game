@@ -42,6 +42,13 @@ export class App implements MenuHost, OfflineHost {
     readonly canvas: HTMLCanvasElement,
   ) {
     this.adt = AdvancedDynamicTexture.CreateFullscreenUI('ui', true, scene);
+    // Частичная перерисовка (инвалидация прямоугольниками) в Babylon GUI
+    // ненадёжна для прокручиваемого стола: при листании длинного стола, при
+    // перетаскивании фишки и на максимальном размере фишек перерисовывалась
+    // только область вокруг изменённого контрола, а уехавшие ряды оставались
+    // пустыми — стол «пропадал» внизу. Всегда рисуем полный кадр: для
+    // карточной игры это дёшево, а пропавшие фишки — критичный баг.
+    this.adt.useInvalidateRectOptimization = false;
     this.adt.addControl(this.root);
     installGlobalTouchGuard(this.root);
     this.menu = new MenuScreen(this);
