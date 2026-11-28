@@ -616,6 +616,8 @@ export interface AvatarSpec {
   glasses: boolean;
   beard: boolean;
   smile: number;
+  /** Робот-аватар для ботов в быстром старте: явно отличается от людей. */
+  kind?: 'human' | 'robot';
 }
 
 export const BOT_AVATARS: Record<string, AvatarSpec> = {
@@ -625,7 +627,60 @@ export const BOT_AVATARS: Record<string, AvatarSpec> = {
   max: { bg: '#7A4A3A', skin: '#D8A47A', hair: '#2B211C', shirt: '#2E3138', hairStyle: 'cap', glasses: false, beard: true, smile: 1.1 },
   lena: { bg: '#4A7A82', skin: '#F2CDAA', hair: '#C46A32', shirt: '#4F6E9C', hairStyle: 'long', glasses: false, beard: false, smile: 0.9 },
   guest: { bg: '#4A5468', skin: '#E8B98F', hair: '#3A2E28', shirt: '#556070', hairStyle: 'short', glasses: false, beard: false, smile: 0.7 },
+  robot: { bg: '#3E3757', skin: '#C3CCDD', hair: '#8E9BB3', shirt: '#4B4660', hairStyle: 'short', glasses: false, beard: false, smile: 0.7, kind: 'robot' },
 };
+
+// Робот-аватар: другой силуэт (антенна, квадратная голова, светящиеся
+// глаза), чтобы ботов нельзя было спутать с людьми даже без кольца.
+function drawRobotAvatar(ctx: CanvasRenderingContext2D, S: number): void {
+  // Корпус-плечи.
+  ctx.beginPath();
+  ctx.ellipse(S / 2, S * 1.04, S * 0.42, S * 0.32, 0, Math.PI, Math.PI * 2);
+  ctx.fillStyle = '#4B4660';
+  ctx.fill();
+  // Шея.
+  ctx.fillStyle = '#7B8498';
+  ctx.fillRect(S * 0.44, S * 0.60, S * 0.12, S * 0.10);
+  // Антенна.
+  ctx.strokeStyle = '#9AA6BC';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(S / 2, S * 0.28);
+  ctx.lineTo(S / 2, S * 0.17);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(S / 2, S * 0.15, S * 0.045, 0, Math.PI * 2);
+  ctx.fillStyle = '#B79BFF';
+  ctx.fill();
+  // Голова: металлический скруглённый квадрат.
+  const grad = ctx.createLinearGradient(S * 0.28, S * 0.28, S * 0.72, S * 0.66);
+  grad.addColorStop(0, '#D7DEEC');
+  grad.addColorStop(1, '#98A4BB');
+  ctx.beginPath();
+  roundRect(ctx, S * 0.27, S * 0.29, S * 0.46, S * 0.36, S * 0.10);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.strokeStyle = '#6F7A90';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // Светящиеся глаза.
+  ctx.fillStyle = '#B79BFF';
+  ctx.beginPath();
+  roundRect(ctx, S * 0.345, S * 0.395, S * 0.095, S * 0.065, S * 0.024);
+  ctx.fill();
+  ctx.beginPath();
+  roundRect(ctx, S * 0.56, S * 0.395, S * 0.095, S * 0.065, S * 0.024);
+  ctx.fill();
+  // Рот-решётка.
+  ctx.strokeStyle = '#6F7A90';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(S * 0.405, S * 0.505 + i * S * 0.035);
+    ctx.lineTo(S * 0.595, S * 0.505 + i * S * 0.035);
+    ctx.stroke();
+  }
+}
 
 export function avatarTexture(id: string, ring?: string): string {
   const key = `avatar:${id}:${ring ?? ''}`;
@@ -648,6 +703,9 @@ export function avatarTexture(id: string, ring?: string): string {
   ctx.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2);
   ctx.clip();
 
+  if (spec.kind === 'robot') {
+    drawRobotAvatar(ctx, S);
+  } else {
   // Плечи.
   ctx.beginPath();
   ctx.ellipse(S / 2, S * 1.02, S * 0.40, S * 0.34, 0, Math.PI, Math.PI * 2);
@@ -753,6 +811,7 @@ export function avatarTexture(id: string, ring?: string): string {
     ctx.ellipse(S / 2, S * 0.63, S * 0.19, S * 0.13, 0, 0, Math.PI);
     ctx.fillStyle = shade(spec.hair, -0.05);
     ctx.fill();
+  }
   }
   ctx.restore();
   // Ободок: у аватаров с ролью (игрок/бот) — цветное кольцо, иначе
