@@ -375,16 +375,40 @@ export class MenuScreen {
   private addProfileCard(col: StackPanel, colW: number): void {
     const S = loadSettings();
     const rank = rankFor(S.stat_wins);
-    // Размеры считаем от кегля: при крупном тексте прежние фиксированные
-    // 104 px обрезали звание и монеты.
-    const nameFont = fsCapped(16, 0);
-    const winsFont = fsCapped(12, 0);
-    const nextFont = fsCapped(10, 0);
-    const coinFont = fsCapped(18, 0);
-    const nameH = Math.ceil(nameFont * 1.45);
-    const winsH = Math.ceil(winsFont * 1.45);
-    const nextH = Math.ceil(nextFont * 1.45);
+    // Карточка подчиняется общей настройке размера текста. Высоты считаем
+    // по фактическому переносу строк, поэтому при крупном шрифте звание,
+    // статистика и монеты не обрезаются, а карточка становится выше.
+    const nameFont = fs(16);
+    const winsFont = fs(12);
+    const nextFont = fs(10);
+    const coinFont = fs(18);
     const barH = 8;
+    const nameText = t('Звание: %s', rank.name);
+    const winsText = t('Побед: %d · за неделю: %d', S.stat_wins, weekWins());
+    const nextText = rank.isMax
+      ? t('Максимальное звание')
+      : t('До «%s»: %d', rankFor(rank.nextAt).name, Math.max(0, rank.nextAt - S.stat_wins));
+    const coinText = String(coins());
+    const innerW = Math.max(160, colW - 20);
+    // Правая колонка монет получает ширину по фактическому числу, иначе
+    // при крупном тексте сумма вылезала за карточку.
+    const coinValueW = Math.max(48, Math.ceil(measureTextWidth(coinText, coinFont)) + 8);
+    const coinIconW = Math.max(18, Math.ceil(coinFont * 0.7));
+    const coinBlockW = coinIconW + 4 + coinValueW;
+    const textW = Math.max(90, innerW - 64 - coinBlockW - 12);
+    const barW = Math.max(80, innerW - 64 - 16);
+    const nameH = Math.max(
+      Math.ceil(nameFont * 1.3),
+      Math.ceil(estimateWrappedTextHeight(nameText, textW, nameFont)),
+    );
+    const winsH = Math.max(
+      Math.ceil(winsFont * 1.3),
+      Math.ceil(estimateWrappedTextHeight(winsText, textW, winsFont)),
+    );
+    const nextH = Math.max(
+      Math.ceil(nextFont * 1.3),
+      Math.ceil(estimateWrappedTextHeight(nextText, barW, nextFont)),
+    );
     const contentH = nameH + 3 + winsH + 6 + barH + 5 + nextH;
     const cardH = Math.max(104, contentH + 16);
     const top0 = Math.round((cardH - contentH) / 2);
@@ -392,7 +416,7 @@ export class MenuScreen {
     box.root.width = '100%';
     col.addControl(box.root);
     const inner = new Container('profileInner');
-    inner.width = px(colW - 20);
+    inner.width = px(innerW);
     inner.height = px(cardH - 12);
     inner.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
     box.root.addControl(inner);
@@ -401,23 +425,25 @@ export class MenuScreen {
     av.width = px(56);
     av.height = px(56);
     av.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-    av.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    // При крупном тексте карточка становится выше: аватар держим на уровне
+    // звания, а не по центру всей карточки.
+    av.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    av.top = px(top0);
     av.isHitTestVisible = false;
     inner.addControl(av);
 
-    const textW = Math.max(90, colW - 64 - 92);
-    const nameLab = mkLabel(t('Звание: %s', rank.name), {
+    const nameLab = mkLabel(nameText, {
       fontSize: nameFont, color: '#FFE9B0', width: textW, height: nameH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
     });
     nameLab.left = px(64);
     nameLab.top = px(top0);
     nameLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     inner.addControl(nameLab);
 
-    const winsLab = mkLabel(t('Побед: %d · за неделю: %d', S.stat_wins, weekWins()), {
-      fontSize: winsFont, color: '#ffffff9C', width: Math.max(90, colW - 76), height: winsH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
+    const winsLab = mkLabel(winsText, {
+      fontSize: winsFont, color: '#ffffff9C', width: textW, height: winsH,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
     });
     winsLab.left = px(64);
     winsLab.top = px(top0 + nameH + 3);
@@ -426,7 +452,6 @@ export class MenuScreen {
 
     // Полоса прогресса до следующего звания.
     const barTop = top0 + nameH + 3 + winsH + 6;
-    const barW = Math.max(80, colW - 64 - 24);
     const barBg = new Rectangle('rankBarBg');
     barBg.width = px(barW);
     barBg.height = px(barH);
@@ -450,27 +475,26 @@ export class MenuScreen {
     barFill.top = px(barTop);
     inner.addControl(barFill);
 
-    const nextText = rank.isMax
-      ? t('Максимальное звание')
-      : t('До «%s»: %d', rankFor(rank.nextAt).name, Math.max(0, rank.nextAt - S.stat_wins));
     const nextLab = mkLabel(nextText, {
       fontSize: nextFont, color: '#ffffff70', width: barW, height: nextH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
     });
     nextLab.left = px(68);
     nextLab.top = px(barTop + barH + 5);
     nextLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     inner.addControl(nextLab);
 
-    const coinH = Math.ceil(coinFont * 1.45);
-    const coinIcon = mkLabel('●', { fontSize: coinFont, color: '#FFD54F', width: 18, height: coinH });
+    const coinH = Math.ceil(coinFont * 1.3);
+    const coinIcon = mkLabel('●', {
+      fontSize: coinFont, color: '#FFD54F', width: coinIconW, height: coinH,
+    });
     coinIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
     coinIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    coinIcon.left = px(-52);
+    coinIcon.left = px(-(coinValueW + 4));
     coinIcon.top = px(top0);
     inner.addControl(coinIcon);
-    const coinLab = mkLabel(String(coins()), {
-      fontSize: coinFont, color: '#FFE9B0', width: 48, height: coinH,
+    const coinLab = mkLabel(coinText, {
+      fontSize: coinFont, color: '#FFE9B0', width: coinValueW, height: coinH,
       align: 'right', hAlign: 'right', noWrap: true,
     });
     coinLab.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
