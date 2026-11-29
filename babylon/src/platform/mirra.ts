@@ -206,8 +206,14 @@ export class MirraPlatform extends BasePlatform {
   }
 
   async showInterstitial(): Promise<boolean> {
-    if (!this.sdk?.ads?.isInterstitialAvailable) return false;
-    return this.waitAd('interstitial');
+    if (!this.sdk?.ads?.isInterstitialAvailable) {
+      console.info('[mirra] interstitial skipped: not available');
+      return false;
+    }
+    console.info('[mirra] interstitial requested');
+    const ok = await this.waitAd('interstitial');
+    console.info('[mirra] interstitial closed ok=%s', ok);
+    return ok;
   }
 
   async showRewarded(): Promise<boolean> {
