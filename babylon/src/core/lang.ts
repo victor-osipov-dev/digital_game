@@ -268,6 +268,8 @@ const EN: Record<string, string> = {
   'Собираем список комнат…': 'Fetching room list…',
   'Комнат найдено: %d': 'Rooms found: %d',
   'Пока никто не создал комнату. Создайте свою.': 'No rooms yet — create yours.',
+  'Пока нет комнат': 'No rooms yet',
+  'Создайте свою — другие игроки увидят её в списке': 'Create one — other players will see it in the list',
   'Не удалось получить список': 'Could not fetch the list',
   'Стр. %d из %d': 'Page %d of %d',
   '‹': '‹',

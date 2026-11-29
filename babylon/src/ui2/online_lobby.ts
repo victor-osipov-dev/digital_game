@@ -28,6 +28,7 @@ import {
   DropdownCtx,
   enableSmoothScroll,
   estimateWrappedTextHeight,
+  fitTextFontSize,
   focusInputOnTap,
   hrow,
   mkButton,
@@ -219,7 +220,8 @@ export class OnlineLobby {
   private joinBtn!: Button;
   private roomsNoteLab!: ReturnType<typeof mkLabel>;
   private roomsHeader!: StackPanel;
-  private roomsRefreshRow!: StackPanel;
+  private roomsTitleRow!: StackPanel;
+  private roomsTitleLab!: ReturnType<typeof mkLabel>;
   private refreshBtn!: Button;
   private roomsBox!: StackPanel;
   private pageRow!: StackPanel;
@@ -317,13 +319,19 @@ export class OnlineLobby {
     col.width = px(this.avail);
     scroll.addControl(col);
 
-    // --- шапка: заголовок вписывается в место после «Назад»
+    // --- шапка: компактная иконка «назад» слева, заголовок рядом с ней.
+    // Раньше кнопка «Назад» стояла справа и на узком экране наезжала на
+    // заголовок, из-за чего его приходилось сильно ужимать.
     const head = hrow(10);
     head.width = '100%';
     head.height = px(46);
     col.addControl(head);
-    this.backBtnW = Math.max(96, Math.round(measureTextWidth(t('Назад'), fs(15))) + 30);
-    this.titleLabel = mkLabel(t('ИГРА ПО СЕТИ'), {
+    this.backBtnW = 46;
+    const backBtn = greyButton('←', 46, fs(20), this.backBtnW);
+    backBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    backBtn.onPointerUpObservable.add(() => this.app.onLeaveOnline());
+    head.addControl(backBtn);
+    this.titleLabel = mkLabel(t('Игра по сети'), {
       fontSize: this.fitFontSize(),
       noWrap: true,
       color: WHITE90,
@@ -334,10 +342,6 @@ export class OnlineLobby {
       vAlign: 'center',
     });
     head.addControl(this.titleLabel);
-    const backBtn = greyButton(t('Назад'), SMALL_H, fs(16), this.backBtnW);
-    backBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    backBtn.onPointerUpObservable.add(() => this.app.onLeaveOnline());
-    head.addControl(backBtn);
 
     const st = mkNote();
     this.statusLab = st.lab;
@@ -366,7 +370,7 @@ export class OnlineLobby {
 
   private fitFontSize(): number {
     // Заголовок ужимается под «Назад», а не обрезается.
-    const full = t('ИГРА ПО СЕТИ');
+    const full = t('Игра по сети');
     const room = Math.max(120, this.avail - this.backBtnW - 10);
     let size = fs(22);
     while (size > 12 && measureTextWidth(full, size) > room) size -= 1;
@@ -508,7 +512,9 @@ export class OnlineLobby {
     this.playBtn.onPointerUpObservable.add(() => void this.doQuick());
     page.addControl(this.playBtn);
 
-    this.boardBtn = accentButton(t('Таблица лидеров'), BUTTON_STYLE.blueOnline, ROUND_H, fs(16));
+    // Таблица лидеров — не главное действие экрана: компактная серая
+    // кнопка вместо второй крупной синей.
+    this.boardBtn = greyButton(t('Таблица лидеров'), 44, fs(15));
     this.boardBtn.onPointerUpObservable.add(() => void this.openBoard());
     page.addControl(this.boardBtn);
 
@@ -525,8 +531,9 @@ export class OnlineLobby {
     page.addControl(this.yaUpsellBtn);
 
     // --- вкладки: видна только одна форма, в начале — ни одной.
-    // На экране уже 360px — в колонку (подписи целиком); шире — в ряд.
-    const stackTabs = viewWidth() < 360;
+    // На телефоне — в колонку, чтобы подписи не ужимались; на планшете и
+    // десктопе — в ряд.
+    const stackTabs = viewWidth() < 430;
     const tabs = new StackPanel('onlTabs');
     tabs.isVertical = stackTabs;
     tabs.spacing = 8;
@@ -602,26 +609,41 @@ export class OnlineLobby {
       void this.doJoin(this.joinCode.text.trim().toUpperCase(), this.joinPass.text));
     codeRow.addControl(this.joinBtn);
 
-    // --- список
-    page.addControl(headerLabel(t('Все комнаты'), fs(19)));
+    // --- список: счётчик комнат и обновление в одной строке с заголовком.
+    // Отдельная строка «Комнат найдено: 0» дублировала пустое состояние,
+    // а кнопка «Обновить» занимала ещё одну строку.
     this.roomsHeader = new StackPanel('roomsHeader');
     this.roomsHeader.isVertical = true;
     this.roomsHeader.width = '100%';
     this.roomsHeader.spacing = 4;
     page.addControl(this.roomsHeader);
+
+    this.roomsTitleRow = hrow(8);
+    this.roomsTitleRow.width = '100%';
+    this.roomsTitleRow.height = px(44);
+    this.roomsHeader.addControl(this.roomsTitleRow);
+
+    this.roomsTitleLab = mkLabel(t('Все комнаты'), {
+      fontSize: fs(19), color: WHITE90, width: Math.max(120, this.avail - 52),
+      height: 44, align: 'left', hAlign: 'left', vAlign: 'center',
+    });
+    this.roomsTitleRow.addControl(this.roomsTitleLab);
+
+    this.refreshBtn = greyButton('↻', 44, fs(20), 44);
+    this.refreshBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    this.refreshBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    this.refreshBtn.onPointerUpObservable.add(() => { void this.refreshRooms(false); });
+    this.roomsTitleRow.addControl(this.refreshBtn);
+
+    // Примечание нужно только для ошибок загрузки; успешный счётчик живёт
+    // в заголовке.
     this.roomsNoteLab = mkLabel('', {
       fontSize: fs(15), color: NOTE, width: '100%', height: SMALL_H,
       noWrap: false, align: 'left', vAlign: 'top',
     });
     this.roomsNoteLab.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    this.roomsNoteLab.isVisible = false;
     this.roomsHeader.addControl(this.roomsNoteLab);
-    this.roomsRefreshRow = hrow(0);
-    this.roomsRefreshRow.width = '100%';
-    this.roomsHeader.addControl(this.roomsRefreshRow);
-    this.refreshBtn = greyButton(t('Обновить'), SMALL_H, fs(15), 120);
-    this.refreshBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    this.refreshBtn.onPointerUpObservable.add(() => { void this.refreshRooms(false); });
-    this.roomsRefreshRow.addControl(this.refreshBtn);
     this.layoutRoomsHeader();
 
     this.roomsBox = new StackPanel('onlRoomsBox');
@@ -744,7 +766,10 @@ export class OnlineLobby {
   // _update_status-порт: сервер и активный игрок, или причина молчания.
   private updateStatus(): void {
     const api = this.app.api;
-    let text = t('Сервер: %s', t(api.ref?.name ?? '?'));
+    const server = t(api.ref?.name ?? '?');
+    // «Сервер:» занимает пол-строки и переносил имя игрока на вторую строку
+    // даже на обычном телефоне. Достаточно «Россия 2 · Victor».
+    let text = t('Сервер: %s', server);
     let warn = false;
     if (!api.isOpen) {
       // авто-переподключение ещё идёт — не пугаем «нет связи»
@@ -752,7 +777,7 @@ export class OnlineLobby {
       text = retrying ? t('Переподключаемся к серверу…') : t('Нет связи с сервером');
       warn = !retrying;
     } else if (api.user) {
-      text += t(' · %s', api.user.nick);
+      text = `${server}${t(' · %s', api.user.nick)}`;
     }
     setNote(this.statusLab, text, warn);
   }
@@ -1011,11 +1036,12 @@ export class OnlineLobby {
       // Комнаты, из которых вышли после финиша, больше не показываем.
       this.rooms = res.rooms.filter((room) => !this.app.isFinishedRoom(room.code));
       this.roomsPage = 0;
-      // Технические сведения о серверах кластера игроку не нужны — оставляем
-      // только число найденных комнат.
-      this.setRoomsNote(t('Комнат найдено: %d', this.rooms.length), false);
+      // Ошибки загрузки сбрасываем; число комнат показываем в заголовке.
+      this.setRoomsNote('', false);
+      this.updateRoomsTitle();
     } catch (e) {
       this.rooms = [];
+      this.updateRoomsTitle();
       this.setRoomsNote(t((e as Error).message) || t('Не удалось получить список'), true);
     }
     this.roomsLoading = false;
@@ -1029,12 +1055,41 @@ export class OnlineLobby {
     this.layoutRoomsHeader();
   }
 
+  private updateRoomsTitle(): void {
+    if (!this.roomsTitleLab) return;
+    const count = this.rooms.length;
+    this.roomsTitleLab.text = count > 0
+      ? `${t('Все комнаты')} · ${count}`
+      : t('Все комнаты');
+    this.layoutRoomsHeader();
+  }
+
   private layoutRoomsHeader(): void {
-    if (!this.roomsNoteLab || !this.refreshBtn || !this.roomsHeader || !this.roomsRefreshRow) return;
-    const noteFont = fs(15);
+    if (!this.roomsNoteLab || !this.refreshBtn || !this.roomsHeader
+      || !this.roomsTitleRow || !this.roomsTitleLab) return;
+    const titleW = Math.max(100, this.avail - 52);
+    // «Все комнаты · 12» при крупном тексте длиннее заголовка без счётчика:
+    // ужимаем кегль, чтобы счётчик не обрезался справа.
+    const titleFont = fitTextFontSize(
+      this.roomsTitleLab.text || t('Все комнаты'),
+      titleW,
+      fs(19),
+      13,
+    );
+    this.roomsTitleLab.fontSize = titleFont;
+    this.roomsTitleLab.width = px(titleW);
+    this.roomsTitleLab.height = px(44);
+    this.roomsTitleRow.height = px(44);
+    this.refreshBtn.width = px(44);
+    this.refreshBtn.height = px(44);
+    this.refreshBtn.fontSize = fs(20);
+    this.refreshBtn.textBlock!.fontSize = fs(20);
+    this.refreshBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    this.refreshBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+
+    const noteFont = fs(14);
     // Пустое примечание скрываем: иначе вертикальный StackPanel всё равно
-    // резервирует промежуток под этим ребёнком, а высоту шапки считали без
-    // него — кнопку «Обновить» срезало снизу на эти самые пиксели.
+    // резервирует промежуток под этим ребёнком, а высоту шапки считаем без него.
     const hasNote = this.roomsNoteLab.text.trim() !== '';
     this.roomsNoteLab.isVisible = hasNote;
     const noteH = hasNote
@@ -1044,18 +1099,7 @@ export class OnlineLobby {
     this.roomsNoteLab.width = px(this.avail);
     this.roomsNoteLab.height = px(noteH);
     this.roomsNoteLab.resizeToFit = false;
-    const buttonFont = fs(15);
-    const buttonH = Math.max(SMALL_H, Math.ceil(buttonFont * 1.7));
-    const buttonW = Math.min(this.avail, Math.max(120, Math.ceil(measureTextWidth(t('Обновить'), buttonFont)) + 32));
-    this.refreshBtn.width = px(buttonW);
-    this.refreshBtn.height = px(buttonH);
-    this.refreshBtn.fontSize = buttonFont;
-    this.refreshBtn.textBlock!.fontSize = buttonFont;
-    this.refreshBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
-    this.refreshBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    this.roomsRefreshRow.height = px(buttonH);
-    this.roomsRefreshRow.width = '100%';
-    this.roomsHeader.height = px(noteH + (hasNote ? 4 : 0) + buttonH);
+    this.roomsHeader.height = px(44 + (hasNote ? 4 : 0) + noteH);
   }
 
   private async refreshRooms(quiet: boolean): Promise<void> {
@@ -1067,21 +1111,14 @@ export class OnlineLobby {
   private renderRooms(): void {
     this.roomsBox.clearControls();
     const total = this.rooms.length;
+    this.updateRoomsTitle();
     const pages = Math.max(1, Math.ceil(total / ROOMS_PAGE_SIZE));
     this.roomsPage = Math.max(0, Math.min(this.roomsPage, pages - 1));
     let renderedHeight = 0;
     if (total === 0) {
-      const empty = mkLabel(t('Пока никто не создал комнату. Создайте свою.'), {
-        fontSize: fs(16),
-        color: WEAK50,
-        width: '100%',
-        height: 44,
-        hAlign: 'left',
-      });
-      empty.resizeToFit = true;
-      empty.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-      this.roomsBox.addControl(empty);
-      renderedHeight = ROOMS_MIN_H;
+      const card = this.emptyRoomsCard();
+      this.roomsBox.addControl(card);
+      renderedHeight = Number.parseFloat(String(card.height)) || ROOMS_MIN_H;
     } else {
       const start = this.roomsPage * ROOMS_PAGE_SIZE;
       const end = Math.min(start + ROOMS_PAGE_SIZE, total);
@@ -1101,6 +1138,69 @@ export class OnlineLobby {
     this.pagePrev.isEnabled = !disable;
     this.pageNext.isEnabled = !disable;
     this.updatePagination();
+  }
+
+  // Пустой список — не тупик, а действие: карточка с пояснением и кнопкой
+  // создания комнаты. Высоты считаем от кегля, чтобы крупный текст не резался.
+  private emptyRoomsCard(): Container {
+    const card = softPanel({ bg: '#FFFFFF08', border: '#ffffff14', thickness: 1, corner: 12 });
+    card.root.width = '100%';
+    card.fill.isHitTestVisible = false;
+
+    const iconFont = fs(28);
+    const titleFont = fs(17);
+    const subFont = fs(13);
+    const innerW = Math.max(120, this.avail - 28);
+    const subText = t('Создайте свою — другие игроки увидят её в списке');
+    const subH = Math.max(18, estimateWrappedTextHeight(subText, innerW, subFont));
+    const titleH = Math.max(24, Math.ceil(titleFont * 1.3));
+    const iconH = Math.max(34, Math.ceil(iconFont * 1.4));
+    const buttonH = 44;
+    const cardH = 14 + iconH + 6 + titleH + 4 + subH + 12 + buttonH + 14;
+    card.root.height = px(cardH);
+
+    const icon = mkLabel('＋', {
+      fontSize: iconFont, color: SKIN.gold, width: 44, height: iconH,
+      align: 'center', hAlign: 'center', vAlign: 'top',
+    });
+    icon.top = px(14);
+    icon.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    icon.isHitTestVisible = false;
+    card.root.addControl(icon);
+
+    const title = mkLabel(t('Пока нет комнат'), {
+      fontSize: titleFont, color: WHITE90, width: innerW, height: titleH,
+      align: 'center', hAlign: 'center', vAlign: 'top',
+    });
+    title.top = px(14 + iconH + 6);
+    title.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    title.isHitTestVisible = false;
+    card.root.addControl(title);
+
+    const sub = mkLabel(subText, {
+      fontSize: subFont, color: NOTE, width: innerW, height: subH,
+      align: 'center', hAlign: 'center', vAlign: 'top', noWrap: false,
+    });
+    sub.top = px(14 + iconH + 6 + titleH + 4);
+    sub.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    sub.isHitTestVisible = false;
+    card.root.addControl(sub);
+
+    const cta = mkButton(t('Создать комнату'), {
+      height: buttonH, width: Math.min(220, innerW), fontSize: fs(15),
+      theme: BUTTON_STYLE.green, corner: 10,
+    });
+    cta.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    cta.verticalAlignment = Control.VERTICAL_ALIGNMENT_BOTTOM;
+    cta.top = px(-14);
+    cta.onPointerUpObservable.add(() => this.openRoomsTab('create'));
+    card.root.addControl(cta);
+    return card.root;
+  }
+
+  private openRoomsTab(tab: 'create' | 'code'): void {
+    this.roomsTab = tab;
+    this.syncRoomsTab();
   }
 
   private pageStep(dir: number): void {
