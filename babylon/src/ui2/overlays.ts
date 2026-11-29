@@ -602,7 +602,7 @@ export function openSettingsOverlay(
   });
   const ddTile = addDropdown(t('Карточки:'));
   ddTile.setOptions(TILE_SIZE_NAMES.map((s) => t(s)), S.tile_step, (i) => {
-    saveSettings({ tile_step: i });
+    saveSettings({ tile_step: i, tile_step_custom: true });
     onRebuild();
   });
   const ddLang = addDropdown(t('Язык'));

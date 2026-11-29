@@ -7,7 +7,7 @@ const KEY = 'dg.settings';
 // Версия схемы настроек. v2: локальный дефолт — один человек против ботов,
 // а статистика разделена на локальную и сетевую (серверную).
 // v5: ежедневный вход и лучшая серия за ход.
-const SETTINGS_VERSION = 6;
+const SETTINGS_VERSION = 7;
 
 export type { LangCode };
 
@@ -39,6 +39,8 @@ export interface Settings {
   player_is_bot: boolean[];
   text_scale: number;
   tile_step: number;
+  /** Игрок сам выбрал размер карточек — автодефолт его больше не трогает. */
+  tile_step_custom: boolean;
   bot_level: number;
   bot_anim: boolean;
   /** Оформление стола и фишек (магазин тем). */
@@ -74,15 +76,20 @@ function clampi(v: number, lo: number, hi: number): number {
 
 /** Ширина экрана, начиная с которой считаем устройство компьютером. */
 const DESKTOP_MIN_WIDTH = 900;
-/** Прежний дефолт размера карточек — «Максимум» (индекс 5). */
-const LEGACY_TILE_STEP = 5;
+/** Значения, которые мог выставить автодефолт: «Средний» и «Максимум». */
+const AUTO_TILE_STEPS = new Set([2, TILE_WIDTHS.length - 1]);
 
 /**
  * Размер карточек по умолчанию: на компьютере/ноутбуке — максимальный,
  * на телефоне — средний (48 px). Игрок может поменять его в настройках.
+ *
+ * Игра часто живёт в iframe шириной ~720 px даже на большом мониторе,
+ * поэтому смотрим ещё и на screen.width, а не только на innerWidth.
  */
 export function defaultTileStep(): number {
-  const width = typeof window === 'undefined' ? DESKTOP_MIN_WIDTH : (window.innerWidth || DESKTOP_MIN_WIDTH);
+  const width = typeof window === 'undefined'
+    ? DESKTOP_MIN_WIDTH
+    : Math.max(window.screen?.width ?? 0, window.innerWidth || 0);
   return width >= DESKTOP_MIN_WIDTH ? TILE_WIDTHS.length - 1 : 2;
 }
 
@@ -100,6 +107,7 @@ function defaults(): Settings {
     // Текст — «Средний», карточки — по размеру экрана (см. defaultTileStep).
     text_scale: 1,
     tile_step: defaultTileStep(),
+    tile_step_custom: false,
     bot_level: 1,
     bot_anim: true,
     table_theme: 'emerald',
@@ -160,19 +168,16 @@ export function loadSettings(): Settings {
   // Теперь локальная игра по умолчанию — первый игрок против ботов.
   // Осознанную настройку «все люди» после v2 не трогаем.
   const version = Number(parsed.settings_version ?? 1);
-  // v6: размер карточек по умолчанию зависит от экрана. Прежний дефолт
-  // (5 = «Максимум») считаем нетронутым и пересчитываем; ручной выбор
-  // игрока сохраняем.
+  // v7: прежний автодефолт мог ошибиться внутри iframe (ширина 720 px даже
+  // на большом мониторе), поэтому пересчитываем его по screen.width. Явный
+  // выбор игрока (не 2 и не 5) сохраняем и помечаем как ручной.
   const savedTileStep = Number(parsed.tile_step);
-  const tileStep = version < 3
+  const hasSavedTile = Number.isFinite(savedTileStep);
+  const tileCustom = parsed.tile_step_custom === true
+    || (version < 7 && hasSavedTile && !AUTO_TILE_STEPS.has(savedTileStep));
+  const tileStep = version < 3 || !tileCustom || !hasSavedTile
     ? d.tile_step
-    : clampi(
-      version < 6 && savedTileStep === LEGACY_TILE_STEP
-        ? d.tile_step
-        : Number(parsed.tile_step ?? d.tile_step),
-      0,
-      TILE_WIDTHS.length - 1,
-    );
+    : clampi(savedTileStep, 0, TILE_WIDTHS.length - 1);
   if (version < 2 && playerIsBot.length > 0 && playerIsBot.every((isBot) => !isBot)) {
     playerIsBot = Array.from({ length: playerCount }, (_, i) => i > 0);
   }
@@ -186,6 +191,7 @@ export function loadSettings(): Settings {
     player_is_bot: playerIsBot,
     text_scale: clampi(version < 3 ? d.text_scale : Number(parsed.text_scale ?? d.text_scale), 0, TEXT_SCALES.length - 1),
     tile_step: tileStep,
+    tile_step_custom: tileCustom,
     bot_level: clampi(Number(parsed.bot_level ?? d.bot_level), 0, BOT_LEVEL_NAMES.length - 1),
     bot_anim: typeof parsed.bot_anim === 'boolean' ? parsed.bot_anim : d.bot_anim,
     table_theme: typeof parsed.table_theme === 'string' && parsed.table_theme ? parsed.table_theme : d.table_theme,

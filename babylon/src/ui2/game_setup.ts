@@ -222,7 +222,7 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
     reopen();
   });
   optionRow(t('Карточки:'), TILE_SIZE_NAMES.map((n) => t(n)), S.tile_step, (i) => {
-    saveSettings({ tile_step: i });
+    saveSettings({ tile_step: i, tile_step_custom: true });
     reopen();
   });
   optionRow(t('Язык'), ['Русский', 'English'], S.lang === 'en' ? 1 : 0, (i) => {
