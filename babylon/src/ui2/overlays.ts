@@ -26,6 +26,7 @@ import { viewHeight, viewWidth } from './viewport';
 import type { OnlineStats } from './ports';
 import {
   ACHIEVEMENTS,
+  IAP_ENABLED,
   SHOP_ITEMS,
   achievementProgress,
   addOwned,
@@ -785,7 +786,12 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
   const rebuild = (): void => {
     list.clearControls();
     const S = loadSettings();
-    for (const item of SHOP_ITEMS) {
+    // Пока IAP не настроен на площадке, товары за деньги не показываем:
+    // купить их всё равно нельзя, а «Купить» с ошибкой оплаты выглядит как баг.
+    const items = IAP_ENABLED
+      ? SHOP_ITEMS
+      : SHOP_ITEMS.filter((item) => item.kind !== 'remove_ads' && item.kind !== 'bundle');
+    for (const item of items) {
       const bundleIds = ['royal', 'burgundy', 'amber', 'marble'];
       const owned = item.kind === 'remove_ads'
         ? S.ads_removed

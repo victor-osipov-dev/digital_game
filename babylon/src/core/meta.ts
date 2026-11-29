@@ -311,6 +311,14 @@ export const SHOP_ITEMS: ShopItem[] = [
   { id: 'remove_ads', kind: 'remove_ads', title: 'Без рекламы', desc: 'Межстраничная реклама', price: 0, iapProduct: 'remove_ads' },
 ];
 
+/**
+ * Покупки за реальные деньги. Товары `theme_pack` и `remove_ads` остаются
+ * в каталоге (их можно восстановить), но пока продукты не заведены в
+ * панелях площадок, кнопка «Купить» только вводит игрока в заблуждение —
+ * поэтому в магазине они скрыты. Включить обратно: IAP_ENABLED = true.
+ */
+export const IAP_ENABLED = false;
+
 export function ownsItem(id: string): boolean {
   return loadSettings().owned_items.includes(id);
 }
