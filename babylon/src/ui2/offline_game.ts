@@ -217,6 +217,8 @@ export class OfflineGame {
   private localStatsEligible = false;
   private localStatsHumanSeat = -1;
   private localStatsResultDone = false;
+  /** Сетевая партия уже взвела показ рекламы (showWin зовут повторно). */
+  private onlineResultCounted = false;
   private platformScoreReported = false;
   // wait-панель (paused/waiting/grace)
   private waitHost: Container | null = null;
@@ -1165,6 +1167,7 @@ export class OfflineGame {
     this.localStatsEligible = false;
     this.localStatsHumanSeat = -1;
     this.localStatsResultDone = false;
+    this.onlineResultCounted = false;
     if (this.onlineMode || !this.state) return;
     const humans: number[] = [];
     this.state.players.forEach((p, i) => {
@@ -2654,6 +2657,12 @@ export class OfflineGame {
 
   showWin(): void {
     this.clearOverlays();
+    // Сетевая партия: статистику ведёт сервер, но рекламу после финала
+    // считаем так же, как в локальной (showWin зовут повторно).
+    if (this.onlineMode && this.state?.finished && !this.onlineResultCounted) {
+      this.onlineResultCounted = true;
+      this.armGameAd();
+    }
     this.recordResult();
     this.reportPlatformWins();
     platform.gameplayStop();
@@ -4081,9 +4090,7 @@ export class OfflineGame {
     this.localStatsResultDone = true;
     // Счётчик для межстраничной рекламы: любая законченная партия (включая
     // соло-раскладку) взводит показ на выходе с экрана результата.
-    const s = loadSettings();
-    s.games_since_ad += 1;
-    saveSettings({});
+    this.armGameAd();
     const seconds = Math.max(1, Math.round((Date.now() - this.startedAt) / 1000));
     if (puzzle) {
       // Соло-раскладка не идёт в статистику партий против ботов, но даёт
@@ -4135,7 +4142,15 @@ export class OfflineGame {
     withInterstitial(action);
   }
 
-  // Выход из партии/меню: реклама с тем же ограничением частоты.
+  // Взвести показ рекламы после законченной партии. Показ случится на
+  // выходе с экрана результата («Заново»/«В меню»), а не во время хода.
+  private armGameAd(): void {
+    const s = loadSettings();
+    s.games_since_ad += 1;
+    saveSettings({});
+  }
+
+  // Выход из партии/меню: реклама, если партия закончена.
   private showAdThen(action: () => void): void {
     this.withGameAd(action);
   }
