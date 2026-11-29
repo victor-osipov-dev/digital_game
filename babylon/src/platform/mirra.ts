@@ -113,6 +113,15 @@ export class MirraPlatform extends BasePlatform {
         const sdk = await create(settings);
         if (!sdk) return;
         this.sdk = sdk;
+        // Диагностика для поддержки: на локальном хосте и в неподдерживаемых
+        // порталах MirraSDK отдаёт fallback «Unknown», где реклама недоступна.
+        // В консоли видно, почему interstitial не появляется.
+        console.info(
+          '[mirra] platform=%s ads=interstitial:%s rewarded:%s',
+          sdk.platform?.current ?? '?',
+          !!sdk.ads?.isInterstitialAvailable,
+          !!sdk.ads?.isRewardedAvailable,
+        );
         this.supportsRewarded = !!sdk.ads?.isRewardedAvailable;
         this.supportsPayments = !!sdk.payments;
         this.installPause();
