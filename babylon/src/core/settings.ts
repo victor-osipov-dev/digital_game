@@ -7,7 +7,7 @@ const KEY = 'dg.settings';
 // Версия схемы настроек. v2: локальный дефолт — один человек против ботов,
 // а статистика разделена на локальную и сетевую (серверную).
 // v5: ежедневный вход и лучшая серия за ход.
-const SETTINGS_VERSION = 5;
+const SETTINGS_VERSION = 6;
 
 export type { LangCode };
 
@@ -72,6 +72,20 @@ function clampi(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), hi);
 }
 
+/** Ширина экрана, начиная с которой считаем устройство компьютером. */
+const DESKTOP_MIN_WIDTH = 900;
+/** Прежний дефолт размера карточек — «Максимум» (индекс 5). */
+const LEGACY_TILE_STEP = 5;
+
+/**
+ * Размер карточек по умолчанию: на компьютере/ноутбуке — максимальный,
+ * на телефоне — средний (48 px). Игрок может поменять его в настройках.
+ */
+export function defaultTileStep(): number {
+  const width = typeof window === 'undefined' ? DESKTOP_MIN_WIDTH : (window.innerWidth || DESKTOP_MIN_WIDTH);
+  return width >= DESKTOP_MIN_WIDTH ? TILE_WIDTHS.length - 1 : 2;
+}
+
 function defaults(): Settings {
   return {
     lang: 'ru' as LangCode,
@@ -83,9 +97,9 @@ function defaults(): Settings {
     // По умолчанию один живой игрок против бота. Дополнительные места,
     // которые добавляет setPlayerCount, тоже становятся ботами.
     player_is_bot: [false, true],
-    // Размер текста и карточек по умолчанию — «Средний».
+    // Текст — «Средний», карточки — по размеру экрана (см. defaultTileStep).
     text_scale: 1,
-    tile_step: 5,
+    tile_step: defaultTileStep(),
     bot_level: 1,
     bot_anim: true,
     table_theme: 'emerald',
@@ -146,6 +160,19 @@ export function loadSettings(): Settings {
   // Теперь локальная игра по умолчанию — первый игрок против ботов.
   // Осознанную настройку «все люди» после v2 не трогаем.
   const version = Number(parsed.settings_version ?? 1);
+  // v6: размер карточек по умолчанию зависит от экрана. Прежний дефолт
+  // (5 = «Максимум») считаем нетронутым и пересчитываем; ручной выбор
+  // игрока сохраняем.
+  const savedTileStep = Number(parsed.tile_step);
+  const tileStep = version < 3
+    ? d.tile_step
+    : clampi(
+      version < 6 && savedTileStep === LEGACY_TILE_STEP
+        ? d.tile_step
+        : Number(parsed.tile_step ?? d.tile_step),
+      0,
+      TILE_WIDTHS.length - 1,
+    );
   if (version < 2 && playerIsBot.length > 0 && playerIsBot.every((isBot) => !isBot)) {
     playerIsBot = Array.from({ length: playerCount }, (_, i) => i > 0);
   }
@@ -158,7 +185,7 @@ export function loadSettings(): Settings {
     player_names: Array.isArray(parsed.player_names) ? parsed.player_names.map(String) : [...d.player_names],
     player_is_bot: playerIsBot,
     text_scale: clampi(version < 3 ? d.text_scale : Number(parsed.text_scale ?? d.text_scale), 0, TEXT_SCALES.length - 1),
-    tile_step: clampi(version < 3 ? d.tile_step : Number(parsed.tile_step ?? d.tile_step), 0, TILE_WIDTHS.length - 1),
+    tile_step: tileStep,
     bot_level: clampi(Number(parsed.bot_level ?? d.bot_level), 0, BOT_LEVEL_NAMES.length - 1),
     bot_anim: typeof parsed.bot_anim === 'boolean' ? parsed.bot_anim : d.bot_anim,
     table_theme: typeof parsed.table_theme === 'string' && parsed.table_theme ? parsed.table_theme : d.table_theme,
