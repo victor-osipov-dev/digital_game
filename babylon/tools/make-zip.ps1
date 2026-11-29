@@ -1,13 +1,23 @@
-# Собирает antiskleroz-playgama.zip из dist-playgama (index.html в корне архива).
+﻿# Архив сборки для Playgama Bridge: index.html в корне архива.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
-$zipPath = 'C:\Users\victor\Desktop\Projects\games\digital_game\antiskleroz-playgama.zip'
+
+# Пути считаем от каталога проекта, а не от машины разработчика.
+$project = Split-Path -Parent $PSScriptRoot
+$dist = Join-Path $project 'dist-playgama'
+$zipPath = Join-Path $dist 'index.zip'
+
+if (-not (Test-Path (Join-Path $dist 'index.html'))) {
+  throw "Нет $dist\index.html — сначала выполните: npm run build:playgama"
+}
+
 if (Test-Path $zipPath) { Remove-Item $zipPath }
 $zip = [System.IO.Compression.ZipFile]::Open($zipPath, 'Create')
-$dist = 'C:\Users\victor\Desktop\Projects\games\digital_game\babylon\dist-playgama'
 Get-ChildItem $dist -Recurse -File | ForEach-Object {
   $rel = $_.FullName.Substring($dist.Length + 1).Replace('\', '/')
+  # Сам архив в архив не кладём.
+  if ($rel -eq 'index.zip') { return }
   [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $rel) | Out-Null
 }
 $zip.Dispose()
-Write-Output ('zip size: ' + (Get-Item $zipPath).Length)
+Write-Output ('zip: ' + $zipPath + ', size: ' + (Get-Item $zipPath).Length)

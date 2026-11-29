@@ -11,7 +11,18 @@ import { dailySeed, botCharacterFor, DAILY_BOT_LEVEL } from '../core/meta';
 import type { MenuHost, OfflineHost, OnlineStats, ScreenName, StartMode } from '../ui2/ports';
 import { GameEnvelope, RoomLobbyView } from '../net/protocol';
 import { endInputSession, installGlobalTouchGuard, isInputSessionActive, onInputSessionEnd } from '../ui2/uiskin';
-import { platform } from '../platform';
+import { platform, withInterstitial } from '../platform';
+
+/** Реклама перед первой партией за сессию вкладки (пре-ролл). */
+function preGameAdDue(): boolean {
+  try {
+    if (sessionStorage.getItem('dg.pre_game_ad') === '1') return false;
+    sessionStorage.setItem('dg.pre_game_ad', '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export class App implements MenuHost, OfflineHost {
   readonly adt: AdvancedDynamicTexture;
@@ -357,8 +368,19 @@ export class App implements MenuHost, OfflineHost {
   }
 
   onStart(mode: StartMode = 'classic'): void {
-    this.show('offline');
-    this.replay(mode);
+    const start = (): void => {
+      this.show('offline');
+      this.replay(mode);
+    };
+    // Первый запуск за сессию вкладки: рекламная пауза перед партией. Это
+    // самый заметный слот для «обычной» (interstitial) рекламы — площадки
+    // показывают её именно перед стартом. Дальше межстраничная реклама
+    // выходит на экране результата (см. OfflineGame.withGameAd).
+    if (loadSettings().ads_removed || !preGameAdDue()) {
+      start();
+      return;
+    }
+    withInterstitial(start);
   }
 
   onOnline(): void {

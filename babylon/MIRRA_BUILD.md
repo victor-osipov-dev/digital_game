@@ -1,6 +1,10 @@
 # Сборка для Mirra Games
 
-Сборка: `npm run build:mirra` → `dist-mirra/`, архив: `powershell -File tools/make-mirra-zip.ps1` → `antiskleroz-mirra.zip`.
+Сборка: `npm run build:mirra` → `dist-mirra/`, архив: `powershell -File tools/make-mirra-zip.ps1` → `dist-mirra/index.zip`.
+
+Архив должен содержать `index.html`, `assets/`, `audio/`, `favicon.png`, `mirra-config.js`
+**и `mirra-sdk.js`** — без SDK игра не создаст `window.MirraSDK` и не запросит рекламу
+(скрипт `make-mirra-zip.ps1` проверяет это и падает, если файлов нет).
 
 Готовые скриншоты для заявки: `babylon/screenshots/` — `menu.png`, `table.png`,
 `shop.png`, `achievements.png`, `mobile.png`.
