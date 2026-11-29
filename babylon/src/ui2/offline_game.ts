@@ -4079,6 +4079,11 @@ export class OfflineGame {
     const puzzle = this.matchMode === 'puzzle';
     if (!puzzle && !this.localStatsEligible) return;
     this.localStatsResultDone = true;
+    // Счётчик для межстраничной рекламы: любая законченная партия (включая
+    // соло-раскладку) взводит показ на выходе с экрана результата.
+    const s = loadSettings();
+    s.games_since_ad += 1;
+    saveSettings({});
     const seconds = Math.max(1, Math.round((Date.now() - this.startedAt) / 1000));
     if (puzzle) {
       // Соло-раскладка не идёт в статистику партий против ботов, но даёт
@@ -4115,16 +4120,13 @@ export class OfflineGame {
     const daily = this.dailyGame ? claimDailyReward() : 0;
     this.rewardCoins = res.coins + daily;
     this.rewardUnlocked = res.unlocked;
-    // Счётчик для частоты межстраничной рекламы: не чаще, чем раз в 2 партии.
-    const s = loadSettings();
-    s.games_since_ad += 1;
-    saveSettings({});
   }
 
-  // Реклама в логической паузе с учётом покупки «без рекламы» и частоты.
+  // Реклама в логической паузе с учётом покупки «без рекламы»: после
+  // каждой законченной партии, но никогда во время хода.
   private withGameAd(action: () => void): void {
     const s = loadSettings();
-    if (s.ads_removed || s.games_since_ad < 2) {
+    if (s.ads_removed || s.games_since_ad < 1) {
       action();
       return;
     }
