@@ -131,7 +131,9 @@ export default defineConfig(({ mode }) => {
             : [];
   return {
     base: './',
-    server: { port: 5173, host: true },
+    // Сборки лежат в dist*/ — dev-сервер не должен их отслеживать: иначе
+    // упаковка архива (index.zip) роняет watcher с EBUSY на Windows.
+    server: { port: 5173, host: true, watch: { ignored: ['**/dist*/**'] } },
     plugins,
     // Значение видно коду как константа __DG_PLATFORM_TARGET__.
     define: { __DG_PLATFORM_TARGET__: JSON.stringify(target) },
