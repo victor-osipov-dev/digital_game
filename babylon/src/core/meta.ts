@@ -71,7 +71,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'four_players', title: 'Социальный интеллект', desc: 'Сыграйте вчетвером или больше', reward: 30, icon: '❖' },
   { id: 'daily_play', title: 'Зарядка для ума', desc: 'Сыграйте ежедневную партию', reward: 30, icon: '☀' },
   { id: 'no_hint_win', title: 'Своим умом', desc: 'Победите, не используя подсказки', reward: 80, icon: '✎' },
-  { id: 'quick_win', title: 'Мгновенный расчёт', desc: 'Выиграйте партию до 50 очков', reward: 60, icon: '⚡' },
+  { id: 'quick_win', title: 'Мгновенный расчёт', desc: 'Выиграйте партию до 100 очков', reward: 60, icon: '⚡' },
   { id: 'collector', title: 'Эстет стола', desc: 'Откройте четыре оформления', reward: 100, icon: '◈' },
   { id: 'rich_1000', title: 'Копилка нейронов', desc: 'Накопите 1000 монет', reward: 100, icon: '●' },
   { id: 'run_8', title: 'Длинная цепь', desc: 'Выложите серию из 8 и более фишек', reward: 70, icon: '⛓' },

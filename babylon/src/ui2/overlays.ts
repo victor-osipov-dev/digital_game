@@ -1182,13 +1182,13 @@ function modeArt(mode: PlayMode, size: number): Container {
     return root;
   }
   if (mode === 'quick') {
-    // Полоса до 50 очков и звезда на финише.
+    // Полоса до 100 очков и звезда на финише.
     const panel = softPanel({ bg: '#101A14', border: '#FFD54F55', thickness: 1, corner: 12 });
     panel.root.width = '100%';
     panel.root.height = '100%';
     root.addControl(panel.root);
-    const target = mkLabel('50', {
-      fontSize: Math.max(18, Math.round(size * 0.3)), color: SKIN.gold,
+    const target = mkLabel('100', {
+      fontSize: Math.max(18, Math.round(size * 0.28)), color: SKIN.gold,
       width: size - 16, height: Math.round(size * 0.34), align: 'center', hAlign: 'center', vAlign: 'top',
     });
     target.top = px(Math.round(size * 0.1));
@@ -1407,8 +1407,8 @@ export function openModesOverlay(
       accent: '#FFD54F', badge: 'По умолчанию',
     },
     {
-      mode: 'quick', title: 'Быстрая до 50',
-      desc: 'Побеждает первый, кто набрал 50 очков',
+      mode: 'quick', title: 'Быстрая до 100',
+      desc: 'Побеждает первый, кто набрал 100 очков',
       accent: '#7FD1A0', badge: null,
     },
     {

@@ -639,9 +639,9 @@ export class MenuScreen {
     }
   }
 
-  // ===== «Выбери режим игры»: пресеты состава и свой вариант =====
+  // ===== «Настройки партии»: пресеты состава и свой вариант =====
   private addModeSection(col: StackPanel, colW: number): void {
-    this.addSectionTitle(col, t('Выбери режим игры'), colW);
+    this.addSectionTitle(col, t('Настройки партии'), colW);
 
     const list = new StackPanel('modeList');
     list.isVertical = true;

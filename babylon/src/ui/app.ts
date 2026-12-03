@@ -489,7 +489,7 @@ export class App implements MenuHost, OfflineHost {
     const st = GameState.create(count, names, daily ? false : S.require_30, daily ? dailySeed() : undefined);
     st.local_seat = -1;
     st.mode = daily ? 'daily' : mode;
-    st.target = 50;
+    st.target = 100;
     for (let i = 0; i < count; i += 1) {
       const isBot = daily ? i > 0 : (S.player_is_bot[i] ?? false);
       st.players[i].is_bot = isBot;

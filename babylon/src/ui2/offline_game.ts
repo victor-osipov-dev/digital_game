@@ -1134,7 +1134,7 @@ export class OfflineGame {
       this.modeLab.text = t('Время %d:%s', m, sec < 10 ? `0${sec}` : String(sec));
       this.modePill.isVisible = true;
     } else if (this.matchMode === 'quick') {
-      this.modeLab.text = t('До %d очков', this.state?.target ?? 50);
+      this.modeLab.text = t('До %d очков', this.state?.target ?? 100);
       this.modePill.isVisible = true;
     } else if (this.matchMode === 'puzzle') {
       this.modeLab.text = t('Соло-раскладка');

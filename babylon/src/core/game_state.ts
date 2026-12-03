@@ -111,9 +111,9 @@ export class GameState {
   winner = -1;
   turn_placed: TileFace[] = [];
   turn_dirty = false;
-  // Режим партии и накопленные очки (быстрая партия до 50 / на время).
+  // Режим партии и накопленные очки (быстрая партия до 100 / на время).
   mode: MatchMode = 'classic';
-  target = 50;
+  target = 100;
   scores: number[] = [];
   last_turn_tile_ids: number[] = [];
   checkpoints: { table: TableSnapshotEntry[]; hand: TileFace[]; turn_placed: TileFace[] }[] = [];
