@@ -5,15 +5,16 @@ import { loadSettings, saveSettings, setBot, setPlayerCount } from '../core/sett
 export interface Preset {
   id: string;
   title: string;
+  subtitle?: string;
   humans: number;
   bots: number;
 }
 
 export const PRESETS: Preset[] = [
-  { id: '1v3', title: 'Один против трёх ботов', humans: 1, bots: 3 },
-  { id: '1v1', title: 'Один против бота', humans: 1, bots: 1 },
-  { id: '2local', title: 'Двое на одном устройстве', humans: 2, bots: 0 },
-  { id: '4local', title: 'Четверо на одном устройстве', humans: 4, bots: 0 },
+  { id: '1v3', title: 'Один против трёх ботов', subtitle: 'Тренируйся и улучшай мастерство', humans: 1, bots: 3 },
+  { id: '1v1', title: 'Один против бота', subtitle: 'Сразись с компьютером', humans: 1, bots: 1 },
+  { id: '2local', title: 'Двое на одном устройстве', subtitle: 'Играйте вместе на одном устройстве', humans: 2, bots: 0 },
+  { id: '4local', title: 'Четверо на одном устройстве', subtitle: 'Весёлая игра для компании', humans: 4, bots: 0 },
 ];
 
 export function presetActive(p: Preset): boolean {

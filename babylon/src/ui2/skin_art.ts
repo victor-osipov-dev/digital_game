@@ -832,3 +832,272 @@ export function avatarTexture(id: string, ring?: string): string {
   cache.set(key, url);
   return url;
 }
+
+// ===== главное меню =====
+
+// Тёмно-зелёный фон меню: мягкий свет сверху, едва заметные лучи и
+// полупрозрачные фишки «семёрки» по краям. Рисуется процедурно, поэтому
+// сборка не зависит от внешних картинок.
+export function menuBackdropTexture(w: number, h: number): string {
+  const W = Math.max(160, Math.min(1920, Math.round(w / 32) * 32));
+  const H = Math.max(160, Math.min(1600, Math.round(h / 32) * 32));
+  const key = `menuBg:${W}x${H}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { c, ctx } = mk(W, H);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0A1C12');
+  g.addColorStop(0.48, '#0C2417');
+  g.addColorStop(1, '#05100A');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // Тёплый свет над заголовком.
+  const glow = ctx.createRadialGradient(W * 0.5, H * 0.12, 8, W * 0.5, H * 0.12, Math.max(W, H) * 0.72);
+  glow.addColorStop(0, 'rgba(255, 222, 120, 0.13)');
+  glow.addColorStop(0.42, 'rgba(255, 210, 90, 0.045)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Лучи из-за фишек: очень низкая альфа, чтобы не спорить с текстом.
+  ctx.save();
+  ctx.translate(W * 0.5, H * 0.1);
+  for (let i = 0; i < 11; i += 1) {
+    const a = -Math.PI / 2 + (i - 5) * 0.19;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a - 0.035) * H, Math.sin(a - 0.035) * H);
+    ctx.lineTo(Math.cos(a + 0.035) * H, Math.sin(a + 0.035) * H);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 229, 150, 0.018)';
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const ghost = (cx: number, cy: number, tw: number, th: number, rot: number, alpha: number): void => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    roundRect(ctx, -tw / 2, -th / 2, tw, th, Math.max(6, tw * 0.12));
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.9})`;
+    ctx.lineWidth = Math.max(1, tw * 0.02);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255,255,255,${alpha * 1.35})`;
+    ctx.font = `bold ${Math.round(th * 0.42)}px Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('7', 0, th * 0.03);
+    ctx.restore();
+  };
+  const unit = Math.min(W, H);
+  ghost(W * 0.035, H * 0.075, unit * 0.20, unit * 0.27, -0.42, 0.035);
+  ghost(W * 0.955, H * 0.105, unit * 0.19, unit * 0.26, 0.38, 0.030);
+  ghost(W * 0.015, H * 0.44, unit * 0.16, unit * 0.23, 0.22, 0.022);
+  ghost(W * 0.985, H * 0.47, unit * 0.17, unit * 0.24, -0.26, 0.024);
+  ghost(W * 0.06, H * 0.82, unit * 0.18, unit * 0.25, 0.35, 0.020);
+  ghost(W * 0.94, H * 0.87, unit * 0.16, unit * 0.22, -0.33, 0.018);
+
+  // Виньетка: края темнее, центр остаётся читаемым.
+  const vig = ctx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.25, W / 2, H * 0.5, Math.max(W, H) * 0.8);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+
+  const url = c.toDataURL('image/png');
+  cache.set(key, url);
+  return url;
+}
+
+export type MenuIconName =
+  | 'coin' | 'plus' | 'trophy' | 'cart' | 'stats' | 'gear'
+  | 'people' | 'check' | 'gift' | 'shuffle';
+
+// Иконки меню рисуются на прозрачном фоне: масштабируются без мыла и
+// не требуют отдельной папки ассетов.
+export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64): string {
+  const S = Math.max(32, Math.round(size / 8) * 8);
+  const key = `menuIcon:${name}:${color}:${S}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { c, ctx } = mk(S, S);
+  ctx.clearRect(0, 0, S, S);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (name === 'coin') {
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.5, S * 0.40, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120,74,0,0.55)';
+    ctx.lineWidth = S * 0.055;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.5, S * 0.29, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+    ctx.lineWidth = S * 0.035;
+    ctx.stroke();
+    drawStar(ctx, S * 0.5, S * 0.51, S * 0.17);
+    ctx.fillStyle = 'rgba(122,72,0,0.62)';
+    ctx.fill();
+  } else if (name === 'plus') {
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.5, S * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = S * 0.10;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.31, S * 0.5);
+    ctx.lineTo(S * 0.69, S * 0.5);
+    ctx.moveTo(S * 0.5, S * 0.31);
+    ctx.lineTo(S * 0.5, S * 0.69);
+    ctx.stroke();
+  } else if (name === 'trophy') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.32, S * 0.2);
+    ctx.lineTo(S * 0.68, S * 0.2);
+    ctx.lineTo(S * 0.66, S * 0.42);
+    ctx.quadraticCurveTo(S * 0.62, S * 0.62, S * 0.5, S * 0.62);
+    ctx.quadraticCurveTo(S * 0.38, S * 0.62, S * 0.34, S * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.055;
+    ctx.beginPath();
+    ctx.arc(S * 0.27, S * 0.32, S * 0.10, Math.PI * 0.48, Math.PI * 1.55);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(S * 0.73, S * 0.32, S * 0.10, Math.PI * 1.45, Math.PI * 0.52);
+    ctx.stroke();
+    ctx.fillRect(S * 0.455, S * 0.6, S * 0.09, S * 0.16);
+    ctx.beginPath();
+    roundRect(ctx, S * 0.34, S * 0.75, S * 0.32, S * 0.09, S * 0.03);
+    ctx.fill();
+  } else if (name === 'cart') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.065;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.14, S * 0.2);
+    ctx.lineTo(S * 0.24, S * 0.2);
+    ctx.lineTo(S * 0.33, S * 0.6);
+    ctx.lineTo(S * 0.77, S * 0.6);
+    ctx.lineTo(S * 0.85, S * 0.32);
+    ctx.lineTo(S * 0.28, S * 0.32);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(S * 0.38, S * 0.78, S * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(S * 0.71, S * 0.78, S * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (name === 'stats') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    roundRect(ctx, S * 0.2, S * 0.5, S * 0.15, S * 0.33, S * 0.035);
+    ctx.fill();
+    ctx.beginPath();
+    roundRect(ctx, S * 0.425, S * 0.3, S * 0.15, S * 0.53, S * 0.035);
+    ctx.fill();
+    ctx.beginPath();
+    roundRect(ctx, S * 0.65, S * 0.42, S * 0.15, S * 0.41, S * 0.035);
+    ctx.fill();
+  } else if (name === 'gear') {
+    ctx.fillStyle = color;
+    for (let i = 0; i < 8; i += 1) {
+      ctx.save();
+      ctx.translate(S * 0.5, S * 0.5);
+      ctx.rotate((i * Math.PI) / 4);
+      ctx.beginPath();
+      roundRect(ctx, -S * 0.075, -S * 0.47, S * 0.15, S * 0.19, S * 0.035);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.5, S * 0.31, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.5, S * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (name === 'people') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(S * 0.36, S * 0.34, S * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(S * 0.36, S * 0.68, S * 0.22, S * 0.18, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(S * 0.66, S * 0.38, S * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(S * 0.66, S * 0.67, S * 0.18, S * 0.15, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  } else if (name === 'check') {
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.5, S * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#173018';
+    ctx.lineWidth = S * 0.11;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.29, S * 0.51);
+    ctx.lineTo(S * 0.44, S * 0.66);
+    ctx.lineTo(S * 0.72, S * 0.34);
+    ctx.stroke();
+  } else if (name === 'gift') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    roundRect(ctx, S * 0.18, S * 0.42, S * 0.64, S * 0.4, S * 0.04);
+    ctx.fill();
+    ctx.beginPath();
+    roundRect(ctx, S * 0.12, S * 0.32, S * 0.76, S * 0.13, S * 0.03);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(70,30,0,0.32)';
+    ctx.fillRect(S * 0.46, S * 0.32, S * 0.08, S * 0.5);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.07;
+    ctx.beginPath();
+    ctx.arc(S * 0.38, S * 0.23, S * 0.12, Math.PI * 0.1, Math.PI * 1.1, true);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(S * 0.62, S * 0.23, S * 0.12, Math.PI * 1.9, Math.PI * 0.9, true);
+    ctx.stroke();
+  } else if (name === 'shuffle') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.075;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.16, S * 0.32);
+    ctx.lineTo(S * 0.35, S * 0.32);
+    ctx.quadraticCurveTo(S * 0.55, S * 0.32, S * 0.67, S * 0.58);
+    ctx.quadraticCurveTo(S * 0.74, S * 0.72, S * 0.84, S * 0.72);
+    ctx.moveTo(S * 0.16, S * 0.72);
+    ctx.lineTo(S * 0.35, S * 0.72);
+    ctx.quadraticCurveTo(S * 0.55, S * 0.72, S * 0.67, S * 0.46);
+    ctx.quadraticCurveTo(S * 0.74, S * 0.32, S * 0.84, S * 0.32);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    const arrow = (x: number, y: number, dir: number): void => {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - dir * S * 0.14, y - S * 0.08);
+      ctx.lineTo(x - dir * S * 0.14, y + S * 0.08);
+      ctx.closePath();
+      ctx.fill();
+    };
+    arrow(S * 0.86, S * 0.32, 1);
+    arrow(S * 0.86, S * 0.72, 1);
+  }
+
+  const url = c.toDataURL('image/png');
+  cache.set(key, url);
+  return url;
+}

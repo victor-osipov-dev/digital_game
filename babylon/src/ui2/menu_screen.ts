@@ -1,11 +1,11 @@
-﻿import { Button, Container, Control, Image as GuiImage, Rectangle, ScrollViewer, StackPanel, TextBlock } from '@babylonjs/gui';
+﻿import { Button, Container, Control, Image as GuiImage, Rectangle, ScrollViewer, StackPanel } from '@babylonjs/gui';
 import { appName, t } from '../core/lang';
 import { fs, fsCapped, loadSettings } from '../core/settings';
 import {
   BUTTON_STYLE,
   enableSmoothScroll,
   estimateWrappedTextHeight,
-  hrow,
+  fitTextFontSize,
   measureTextWidth,
   mkButton,
   mkLabel,
@@ -26,10 +26,14 @@ import {
   coins,
   dailyRewardedToday,
   rankFor,
-  weekWins,
-  ACHIEVEMENTS,
 } from '../core/meta';
-import { avatarTexture, roomTexture, tileTexture } from './skin_art';
+import {
+  avatarTexture,
+  menuBackdropTexture,
+  menuIconTexture,
+  tileTexture,
+} from './skin_art';
+import type { MenuIconName } from './skin_art';
 
 import type { MenuHost } from './ports';
 import { viewHeight, viewWidth } from './viewport';
@@ -40,7 +44,30 @@ function px1(n: number): string {
 
 // Цветные кольца вокруг аватаров: игрок и бот визуально различаются.
 const RING_PLAYER = '#5BC46B';
-const RING_BOT = '#A98BE8';
+
+// Палитра главного меню: тёмная зелень, тёплое золото и сдержанные
+// серо-зелёные подписи. Фишки и аватары остаются из общей темы игры.
+const MENU = {
+  card: '#12251BCC',
+  cardBorder: '#FFFFFF1F',
+  cardActive: '#252A16CC',
+  cardActiveBorder: '#FFD54F',
+  text: '#FFFFFF',
+  dim: '#A7B8AE',
+  gold: '#FFD54F',
+  goldSoft: '#FFE7A3',
+  green: '#2FA84E',
+  greenHover: '#39BE5C',
+  greenPress: '#21833C',
+  blue: '#1F66C4',
+  blueHover: '#2C7BE0',
+  bluePress: '#164C96',
+  purple: '#6A3FB5',
+  nav: '#08140DEB',
+  navBorder: '#FFFFFF16',
+};
+
+type ModeRowKind = 'solo' | 'duo' | 'quad' | 'daily' | 'custom';
 
 export class MenuScreen {
   private popups!: Container;
@@ -50,13 +77,14 @@ export class MenuScreen {
   build(root: Container): void {
     const vw = viewWidth();
     const vh = viewHeight();
-    const avail = Math.max(200, Math.min(vw - 28, 470));
+    const avail = Math.max(220, Math.min(vw - 20, 478));
     // Тонкая полоса прокрутки занимает 4 px вместо 20: освободившееся место
     // отдаём колонке, чтобы элементы не выглядели сдвинутыми влево.
-    const colW = Math.max(184, avail - 8);
-    const S = loadSettings();
+    const colW = Math.max(208, avail - 8);
+    const navH = 62;
+    const navGap = 8;
 
-    const bg = new GuiImage('bg', roomTexture(vw, vh));
+    const bg = new GuiImage('bg', menuBackdropTexture(vw, vh));
     bg.width = '100%';
     bg.height = '100%';
     bg.stretch = GuiImage.STRETCH_FILL;
@@ -69,12 +97,15 @@ export class MenuScreen {
     center.height = '100%';
     root.addControl(center);
 
+    // Нижняя навигация закреплена: прокручивается только контент над ней.
+    this.addBottomNav(root, colW, navH, navGap);
+
     const scroll = new ScrollViewer('menuScroll');
     scroll.thickness = 0;
     scroll.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
     scroll.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     scroll.width = px(avail + 12);
-    scroll.height = px1(Math.floor(vh));
+    scroll.height = px1(Math.max(200, vh - navH - navGap * 2));
     // Тонкий скроллбар: толстая полоса по умолчанию занимала заметную часть
     // ширины и оставляла пустую полосу справа.
     scroll.barSize = 4;
@@ -89,13 +120,16 @@ export class MenuScreen {
     col.isVertical = true;
     col.width = px(colW);
     col.paddingLeft = '0px';
-    col.paddingTop = px(10);
-    col.spacing = 8;
+    col.paddingTop = px(4);
+    col.paddingBottom = px(10);
+    col.spacing = 10;
     scroll.addControl(col);
 
     this.popups = new Container('popups');
-    this.popups.width = '100%';
-    this.popups.height = '100%';
+    this.popups.width = px(vw);
+    this.popups.height = px(vh);
+    this.popups.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    this.popups.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     this.popups.isPointerBlocker = false;
     this.popups.isHitTestVisible = false;
     root.addControl(this.popups);
@@ -107,229 +141,143 @@ export class MenuScreen {
     // есть хотя бы одна живая комната. Показан ровно один баннер.
     if (!pending && this.host.hasOnlineRooms()) this.addOnlineBanner(col, colW);
 
+    this.addTopBar(col, colW);
     this.addHero(col, colW);
     this.addProfileCard(col, colW);
     this.addCheckinCard(col, colW);
-    this.addQuickPresets(col, colW);
+    this.addModeSection(col, colW);
 
     // Отдельный отступ между блоком настроек состава и кнопкой «Играть»:
     // общий spacing колонки для этого маловат.
     const actionGap = new Container('menuActionGap');
     actionGap.width = '100%';
-    actionGap.height = px(10);
+    actionGap.height = px(4);
     actionGap.isHitTestVisible = false;
     actionGap.isPointerBlocker = false;
     col.addControl(actionGap);
 
     // ===== главные действия =====
-    const startBtn = mkButton(t('Играть'), { fontSize: fsCapped(22, 1), height: 60, theme: BUTTON_STYLE.green });
-    startBtn.width = '100%';
-    startBtn.onPointerUpObservable.clear();
-    // Режим выбирается большой карточкой с наглядным примером партии.
-    startBtn.onPointerUpObservable.add(() => {
-      play('click');
-      openModesOverlay(this.popups, (mode) => this.host.onStart(mode));
+    const startBtn = mkButton(t('Играть'), {
+      fontSize: fsCapped(22, 1),
+      height: 60,
+      corner: 14,
+      theme: { bg: MENU.green, hover: MENU.greenHover, press: MENU.greenPress },
+      onClick: () => openModesOverlay(this.popups, (mode) => this.host.onStart(mode)),
     });
+    startBtn.width = '100%';
+    startBtn.textBlock!.fontWeight = 'bold';
     col.addControl(startBtn);
 
     if (platform.supportsOnline) {
-      const onlineBtn = mkButton(t('Играть с другими'), { fontSize: fsCapped(18, 1), height: 52, theme: BUTTON_STYLE.blueOnline });
+      const onlineLabel = t('Играть с другими');
+      const onlineFont = fsCapped(17, 1);
+      const onlineBtn = mkButton(onlineLabel, {
+        fontSize: onlineFont,
+        height: 52,
+        corner: 14,
+        theme: { bg: MENU.blue, hover: MENU.blueHover, press: MENU.bluePress },
+        onClick: () => this.host.onOnline(),
+      });
       onlineBtn.width = '100%';
-      onlineBtn.onPointerUpObservable.clear();
-      onlineBtn.onPointerUpObservable.add(() => this.host.onOnline());
+      // Иконка «люди» слева от подписи: компенсируем её ширину, чтобы
+      // текст остался по центру кнопки.
+      const textW = measureTextWidth(onlineLabel, onlineFont);
+      const people = new GuiImage('onlinePeople', menuIconTexture('people', '#FFFFFF', 48));
+      people.width = px(22);
+      people.height = px(22);
+      people.stretch = GuiImage.STRETCH_FILL;
+      people.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      people.left = px(-(textW / 2 + 16));
+      people.isHitTestVisible = false;
+      people.isPointerBlocker = false;
+      onlineBtn.addControl(people);
       col.addControl(onlineBtn);
     }
-
-    // ===== мета =====
-    const modeW = Math.floor((colW - 8) / 2);
-    const meta1 = hrow(8);
-    meta1.width = '100%';
-    meta1.height = px(52);
-    const daily = mkButton(t('Челлендж дня'), { fontSize: fsCapped(14, 1), height: 52, width: modeW, theme: BUTTON_STYLE.deck });
-    daily.onPointerUpObservable.clear();
-    daily.onPointerUpObservable.add(() => this.host.onStart('daily'));
-    if (!dailyRewardedToday()) {
-      // Золотая точка: сегодняшняя награда ещё не получена.
-      const dot = new Rectangle('dailyDot');
-      dot.width = px(10);
-      dot.height = px(10);
-      dot.cornerRadius = 5;
-      dot.thickness = 0;
-      dot.background = SKIN.gold;
-      dot.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
-      dot.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-      dot.left = px(-8);
-      dot.top = px(8);
-      dot.isHitTestVisible = false;
-      dot.isPointerBlocker = false;
-      daily.addControl(dot);
-    }
-    const shop = mkButton(t('Магазин'), { fontSize: fsCapped(14, 1), height: 52, width: modeW, theme: BUTTON_STYLE.deck });
-    shop.onPointerUpObservable.clear();
-    shop.onPointerUpObservable.add(() => this.openShop());
-    meta1.addControl(daily);
-    meta1.addControl(shop);
-    col.addControl(meta1);
-
-    const meta2 = hrow(8);
-    meta2.width = '100%';
-    meta2.height = px(52);
-    const unlocked = ACHIEVEMENTS.filter((a) => S.achievements.includes(a.id)).length;
-    const ach = mkButton(t('Достижения'), {
-      fontSize: fsCapped(14, 1), height: 52, width: modeW, theme: BUTTON_STYLE.deck,
-    });
-    void unlocked;
-    ach.onPointerUpObservable.clear();
-    ach.onPointerUpObservable.add(() => this.openAchievements());
-    const stats = mkButton(t('Статистика'), { fontSize: fsCapped(14, 1), height: 52, width: modeW, theme: BUTTON_STYLE.deck });
-    stats.onPointerUpObservable.clear();
-    stats.onPointerUpObservable.add(() => this.openStats());
-    meta2.addControl(ach);
-    meta2.addControl(stats);
-    col.addControl(meta2);
-
-    const bottom = hrow(8);
-    bottom.width = '100%';
-    bottom.height = px(50);
-    const rulesBtn = mkButton(t('Как играть'), {
-      fontSize: fsCapped(14, 1), height: 50, width: modeW,
-      theme: { bg: '#31363F', hover: '#3A404A', press: '#262B33' },
-    });
-    rulesBtn.onPointerUpObservable.clear();
-    rulesBtn.onPointerUpObservable.add(() => this.openHelp());
-    const settings = mkButton(t('Настройки'), {
-      fontSize: fsCapped(14, 1), height: 50, width: modeW,
-      theme: { bg: '#31363F', hover: '#3A404A', press: '#262B33' },
-    });
-    settings.onPointerUpObservable.clear();
-    settings.onPointerUpObservable.add(() => {
-      play('click');
-      openGameSetupOverlay(this.popups, () => this.host.rebuild());
-    });
-    bottom.addControl(rulesBtn);
-    bottom.addControl(settings);
-    col.addControl(bottom);
   }
 
-  // Готовые составы партии прямо в меню: выбор сохраняется в настройках,
-  // «Играть» запускает уже выбранный состав. Боты нарисованы роботами,
-  // чтобы их нельзя было спутать с игроками.
-  private addQuickPresets(col: StackPanel, colW: number): void {
-    col.addControl(mkLabel(t('Настройки партии'), {
-      color: '#ffffffC0', fontSize: fsCapped(13, 1),
-      height: Math.ceil(fsCapped(13, 1) * 1.5),
-      align: 'left', hAlign: 'left',
-    }));
-    const grid = new StackPanel('menuPresets');
-    grid.isVertical = true;
-    grid.spacing = 10;
-    grid.width = '100%';
-    col.addControl(grid);
+  // ===== верхняя строка: помощь и кошелёк =====
+  private addTopBar(col: StackPanel, colW: number): void {
+    const top = new Container('menuTop');
+    top.width = '100%';
+    top.height = px(38);
+    col.addControl(top);
 
-    const avatar = Math.max(32, Math.round(fsCapped(16, 1) * 2.1));
-    const titleFont = fsCapped(16, 0);
-    const cards: Array<{ preset: Preset; fill: Rectangle; title: TextBlock }> = [];
-    const paint = (): void => {
-      for (const item of cards) {
-        const active = presetActive(item.preset);
-        item.fill.color = active ? '#FFD54FAA' : '#ffffff22';
-        item.fill.thickness = active ? 2 : 1;
-        item.fill.background = active ? '#FFD54F18' : '#FFFFFF0A';
-        item.title.color = active ? SKIN.gold : '#FFFFFF';
-      }
-    };
-
-    for (const preset of PRESETS) {
-      const card = softPanel({ corner: 12 });
-      card.root.width = '100%';
-      card.root.isPointerBlocker = true;
-      grid.addControl(card.root);
-      const row = hrow(8);
-      row.width = '100%';
-      row.paddingLeft = px(12);
-      row.paddingRight = px(12);
-      card.root.addControl(row);
-
-      const bothRoles = preset.humans > 0 && preset.bots > 0;
-      const totalPeople = preset.humans + preset.bots;
-      const dividerW = bothRoles ? 3 : 0;
-      const childCount = totalPeople + (bothRoles ? 1 : 0);
-      const chipsW = avatar * totalPeople + dividerW + 4 * Math.max(0, childCount - 1);
-      const chips = new StackPanel('menuPresetChips');
-      chips.isVertical = false;
-      chips.spacing = 4;
-      chips.width = px(chipsW);
-      chips.height = px(avatar);
-      chips.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-      row.addControl(chips);
-
-      const addChip = (id: string, ring: string): void => {
-        const img = new GuiImage(`menuPresetAvatar${chips.children.length}`, avatarTexture(id, ring));
-        img.width = px(avatar);
-        img.height = px(avatar);
-        img.stretch = GuiImage.STRETCH_FILL;
-        img.isHitTestVisible = false;
-        chips.addControl(img);
-      };
-      for (let i = 0; i < preset.humans; i += 1) addChip('guest', RING_PLAYER);
-      if (bothRoles) {
-        // Заметная линия между людьми и роботами: группы не сливаются.
-        const divider = new Rectangle('menuPresetDivider');
-        divider.width = px(3);
-        divider.height = px(Math.round(avatar * 0.92));
-        divider.cornerRadius = 2;
-        divider.thickness = 0;
-        divider.background = '#FFFFFF99';
-        divider.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-        divider.isHitTestVisible = false;
-        chips.addControl(divider);
-      }
-      for (let i = 0; i < preset.bots; i += 1) addChip('robot', RING_BOT);
-
-      const textW = Math.max(80, colW - 24 - chipsW - 10);
-      const titleH = Math.max(
-        Math.ceil(titleFont * 1.5),
-        Math.ceil(estimateWrappedTextHeight(t(preset.title), textW, titleFont)),
-      );
-      card.root.height = px(Math.max(avatar + 30, titleH + 22, 80));
-      const title = mkLabel(t(preset.title), {
-        color: '#FFFFFF', fontSize: titleFont, width: textW, height: titleH,
-        align: 'left', hAlign: 'left', noWrap: false, vAlign: 'center',
-      });
-      row.addControl(title);
-      card.root.onPointerUpObservable.add(() => {
-        play('click');
-        applyPreset(preset);
-        paint();
-      });
-      cards.push({ preset, fill: card.fill, title });
-    }
-    paint();
-
-    // Свой состав: открывает полные настройки партии.
-    const custom = mkButton(t('Свой вариант'), {
-      fontSize: fsCapped(15, 1), height: 46, theme: BUTTON_STYLE.deck,
+    const help = softPanel({ bg: '#FFFFFF10', border: '#FFFFFF24', thickness: 1, corner: 17, width: 34, height: 34 });
+    help.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    help.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    help.root.hoverCursor = 'pointer';
+    help.root.isPointerBlocker = true;
+    const helpText = mkLabel('?', {
+      color: '#DCE8DF', fontSize: fsCapped(17, 1), width: 34, height: 34,
+      align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
     });
-    custom.width = '100%';
-    custom.onPointerUpObservable.clear();
-    custom.onPointerUpObservable.add(() => {
+    helpText.fontWeight = 'bold';
+    helpText.isHitTestVisible = false;
+    help.root.addControl(helpText);
+    help.root.onPointerUpObservable.add(() => {
       play('click');
-      openGameSetupOverlay(this.popups, () => this.host.rebuild());
+      this.openHelp();
     });
-    col.addControl(custom);
+    top.addControl(help.root);
+
+    const coinValue = String(coins());
+    const coinFont = fsCapped(15, 1);
+    const valueW = Math.max(30, Math.ceil(measureTextWidth(coinValue, coinFont)) + 4);
+    const chipW = Math.max(94, 32 + valueW + 34);
+    const chip = softPanel({ bg: '#09150EE6', border: '#FFD54F3D', thickness: 1, corner: 19, width: chipW, height: 38 });
+    chip.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    chip.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    chip.root.hoverCursor = 'pointer';
+    chip.root.isPointerBlocker = true;
+    top.addControl(chip.root);
+
+    const coinIcon = new GuiImage('coinIcon', menuIconTexture('coin', '#F4C542', 48));
+    coinIcon.width = px(22);
+    coinIcon.height = px(22);
+    coinIcon.stretch = GuiImage.STRETCH_FILL;
+    coinIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    coinIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    coinIcon.left = px(9);
+    coinIcon.isHitTestVisible = false;
+    chip.root.addControl(coinIcon);
+
+    const coinLab = mkLabel(coinValue, {
+      color: '#FFE9B0', fontSize: coinFont, width: valueW, height: 24,
+      align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    coinLab.fontWeight = 'bold';
+    coinLab.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    coinLab.left = px(35);
+    coinLab.isHitTestVisible = false;
+    chip.root.addControl(coinLab);
+
+    const plus = new GuiImage('coinPlus', menuIconTexture('plus', '#3FCE62', 48));
+    plus.width = px(23);
+    plus.height = px(23);
+    plus.stretch = GuiImage.STRETCH_FILL;
+    plus.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    plus.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    plus.left = px(-8);
+    plus.isHitTestVisible = false;
+    chip.root.addControl(plus);
+
+    chip.root.onPointerUpObservable.add(() => {
+      play('click');
+      this.openShop();
+    });
   }
 
-  // ===== шапка: три фишки веером, название =====
+  // ===== шапка: три фишки веером, название и подзаголовок =====
   private addHero(col: StackPanel, colW: number): void {
     const hero = new Container('hero');
     hero.width = px(colW);
-    hero.height = px(86);
-    const tileW = 52;
-    const tileH = 73;
+    const tileW = Math.max(42, Math.min(58, Math.round(colW * 0.125)));
+    const tileH = Math.round(tileW * 1.4);
+    hero.height = px(tileH + 8);
     const specs: { color: number; value: number; rot: number; x: number }[] = [
-      { color: 0, value: 7, rot: -0.18, x: -62 },
+      { color: 0, value: 7, rot: -0.18, x: -Math.round(tileW * 1.1) },
       { color: 1, value: 7, rot: 0, x: 0 },
-      { color: 3, value: 7, rot: 0.18, x: 62 },
+      { color: 3, value: 7, rot: 0.18, x: Math.round(tileW * 1.1) },
     ];
     for (const s of specs) {
       const img = new GuiImage('heroTile', tileTexture({ id: 0, color: s.color, value: s.value, is_joker: false }, false));
@@ -339,7 +287,7 @@ export class MenuScreen {
       img.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
       img.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
       img.left = px(s.x);
-      img.top = px(4);
+      img.top = px(2);
       img.rotation = s.rot;
       img.isHitTestVisible = false;
       img.isPointerBlocker = false;
@@ -348,267 +296,705 @@ export class MenuScreen {
     col.addControl(hero);
 
     const titleText = appName();
-    const titleFont = fitFontSize(titleText, colW, fs(40));
+    const titleFont = fitFontSize(titleText, colW - 16, fs(38));
     const title = mkLabel(titleText, {
-      color: SKIN.gold,
+      color: MENU.gold,
       fontSize: titleFont,
       width: '100%',
-      height: Math.max(50, estimateWrappedTextHeight(titleText, colW, titleFont)),
-      noWrap: false,
+      height: Math.max(46, Math.ceil(titleFont * 1.2)),
+      noWrap: true,
       vAlign: 'center',
     });
-    title.outlineColor = 'rgba(0,0,0,0.55)';
-    title.outlineWidth = 3;
+    title.fontWeight = 'bold';
+    title.outlineColor = 'rgba(54,34,0,0.7)';
+    title.outlineWidth = Math.max(3, Math.round(titleFont * 0.06));
     col.addControl(title);
 
-    const subtitleFont = fs(15);
     const subtitleText = t('Для тренировки мозга');
+    const subtitleFont = fsCapped(14, 1);
+    const subtitleW = Math.ceil(measureTextWidth(subtitleText, subtitleFont)) + 2;
+    const lineW = Math.max(16, Math.floor((colW - subtitleW - 28) / 2));
+    const subRow = new Container('heroSub');
+    subRow.width = '100%';
+    subRow.height = px(Math.max(22, Math.ceil(subtitleFont * 1.6)));
+    col.addControl(subRow);
+
+    const leftLine = new Rectangle('heroLineL');
+    leftLine.width = px(lineW);
+    leftLine.height = px(1);
+    leftLine.thickness = 0;
+    leftLine.background = '#FFD54F59';
+    leftLine.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    leftLine.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    leftLine.isHitTestVisible = false;
+    subRow.addControl(leftLine);
+
+    const rightLine = new Rectangle('heroLineR');
+    rightLine.width = px(lineW);
+    rightLine.height = px(1);
+    rightLine.thickness = 0;
+    rightLine.background = '#FFD54F59';
+    rightLine.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    rightLine.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    rightLine.isHitTestVisible = false;
+    subRow.addControl(rightLine);
+
     const subtitle = mkLabel(subtitleText, {
-      color: '#ffffffA8', fontSize: subtitleFont, width: colW,
-      height: estimateWrappedTextHeight(subtitleText, colW, subtitleFont),
-      align: 'center', hAlign: 'center', vAlign: 'center',
+      color: '#D9E4DD', fontSize: subtitleFont, width: '100%', height: '100%',
+      align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
     });
-    col.addControl(subtitle);
+    subtitle.isHitTestVisible = false;
+    subRow.addControl(subtitle);
   }
 
-  // ===== карточка игрока: звание, прогресс, монеты =====
+  // ===== карточка игрока: звание, уровень и прогресс =====
   private addProfileCard(col: StackPanel, colW: number): void {
     const S = loadSettings();
     const rank = rankFor(S.stat_wins);
-    // Карточка подчиняется общей настройке размера текста. Высоты считаем
-    // по фактическому переносу строк, поэтому при крупном шрифте звание,
-    // статистика и монеты не обрезаются, а карточка становится выше.
-    const nameFont = fs(16);
-    const winsFont = fs(12);
-    const nextFont = fs(10);
-    const coinFont = fs(18);
-    const barH = 8;
-    const nameText = t('Звание: %s', rank.name);
-    const winsText = t('Побед: %d · за неделю: %d', S.stat_wins, weekWins());
-    const nextText = rank.isMax
-      ? t('Максимальное звание')
-      : t('До «%s»: %d', rankFor(rank.nextAt).name, Math.max(0, rank.nextAt - S.stat_wins));
-    const coinText = String(coins());
-    const innerW = Math.max(160, colW - 20);
-    // Правая колонка монет получает ширину по фактическому числу, иначе
-    // при крупном тексте сумма вылезала за карточку.
-    const coinValueW = Math.max(48, Math.ceil(measureTextWidth(coinText, coinFont)) + 8);
-    const coinIconW = Math.max(18, Math.ceil(coinFont * 0.7));
-    const coinBlockW = coinIconW + 4 + coinValueW;
-    const textW = Math.max(90, innerW - 64 - coinBlockW - 12);
-    const barW = Math.max(80, innerW - 64 - 16);
-    const nameH = Math.max(
-      Math.ceil(nameFont * 1.3),
-      Math.ceil(estimateWrappedTextHeight(nameText, textW, nameFont)),
-    );
-    const winsH = Math.max(
-      Math.ceil(winsFont * 1.3),
-      Math.ceil(estimateWrappedTextHeight(winsText, textW, winsFont)),
-    );
-    const nextH = Math.max(
-      Math.ceil(nextFont * 1.3),
-      Math.ceil(estimateWrappedTextHeight(nextText, barW, nextFont)),
-    );
-    const contentH = nameH + 3 + winsH + 6 + barH + 5 + nextH;
-    const cardH = Math.max(104, contentH + 16);
-    const top0 = Math.round((cardH - contentH) / 2);
-    const box = softPanel({ bg: '#FFFFFF0D', border: '#FFD54F55', thickness: 1, corner: 12, height: cardH });
+    const level = rank.index + 1;
+    const xpNow = Math.round(rank.progress * 100);
+    const xpNeed = 100;
+    const cardH = 76;
+    const pad = 12;
+    const avatarS = 48;
+    const chevronW = 18;
+    const textLeft = pad + avatarS + 12;
+    const textW = Math.max(100, colW - textLeft - chevronW - pad - 8);
+    const barW = textW;
+    const nameFont = fsCapped(18, 1);
+    const levelFont = fsCapped(11, 1);
+    const nameH = Math.ceil(nameFont * 1.35);
+    const levelH = Math.ceil(levelFont * 1.45);
+
+    const box = softPanel({
+      bg: MENU.card, border: MENU.cardBorder, thickness: 1, corner: 14, height: cardH,
+    });
     box.root.width = '100%';
+    box.root.hoverCursor = 'pointer';
+    box.root.isPointerBlocker = true;
+    box.root.onPointerUpObservable.add(() => {
+      play('click');
+      this.openStats();
+    });
     col.addControl(box.root);
-    const inner = new Container('profileInner');
-    inner.width = px(innerW);
-    inner.height = px(cardH - 12);
-    inner.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
-    box.root.addControl(inner);
 
-    const av = new GuiImage('meAvatar', avatarTexture('guest'));
-    av.width = px(56);
-    av.height = px(56);
+    const av = new GuiImage('meAvatar', avatarTexture('guest', RING_PLAYER));
+    av.width = px(avatarS);
+    av.height = px(avatarS);
     av.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-    // При крупном тексте карточка становится выше: аватар держим на уровне
-    // звания, а не по центру всей карточки.
-    av.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    av.top = px(top0);
+    av.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    av.left = px(pad);
     av.isHitTestVisible = false;
-    inner.addControl(av);
+    box.root.addControl(av);
 
-    const nameLab = mkLabel(nameText, {
-      fontSize: nameFont, color: '#FFE9B0', width: textW, height: nameH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
+    const nameLab = mkLabel(rank.name, {
+      color: MENU.text, fontSize: nameFont, width: textW, height: nameH,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
     });
-    nameLab.left = px(64);
-    nameLab.top = px(top0);
+    nameLab.fontWeight = 'bold';
+    nameLab.left = px(textLeft);
+    nameLab.top = px(13);
     nameLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    inner.addControl(nameLab);
+    nameLab.isHitTestVisible = false;
+    box.root.addControl(nameLab);
 
-    const winsLab = mkLabel(winsText, {
-      fontSize: winsFont, color: '#ffffff9C', width: textW, height: winsH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
+    const levelLab = mkLabel(t('Уровень %d · %d / %d XP', level, xpNow, xpNeed), {
+      color: MENU.dim, fontSize: levelFont, width: textW, height: levelH,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
     });
-    winsLab.left = px(64);
-    winsLab.top = px(top0 + nameH + 3);
-    winsLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    inner.addControl(winsLab);
+    levelLab.left = px(textLeft);
+    levelLab.top = px(15 + nameH);
+    levelLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    levelLab.isHitTestVisible = false;
+    box.root.addControl(levelLab);
 
-    // Полоса прогресса до следующего звания.
-    const barTop = top0 + nameH + 3 + winsH + 6;
+    const barTop = 17 + nameH + levelH;
     const barBg = new Rectangle('rankBarBg');
     barBg.width = px(barW);
-    barBg.height = px(barH);
+    barBg.height = px(7);
     barBg.cornerRadius = 4;
     barBg.thickness = 0;
-    barBg.background = '#FFFFFF1F';
+    barBg.background = '#FFFFFF24';
     barBg.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     barBg.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    barBg.left = px(68);
+    barBg.left = px(textLeft);
     barBg.top = px(barTop);
-    inner.addControl(barBg);
+    barBg.isHitTestVisible = false;
+    box.root.addControl(barBg);
+
     const barFill = new Rectangle('rankBarFill');
-    barFill.width = px(Math.max(4, Math.round(barW * rank.progress)));
-    barFill.height = px(barH);
+    barFill.width = px(Math.max(3, Math.round(barW * rank.progress)));
+    barFill.height = px(7);
     barFill.cornerRadius = 4;
     barFill.thickness = 0;
-    barFill.background = rank.isMax ? '#9BE7A5' : '#FFD54F';
+    barFill.background = rank.isMax ? '#9BE7A5' : MENU.gold;
     barFill.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     barFill.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    barFill.left = px(68);
+    barFill.left = px(textLeft);
     barFill.top = px(barTop);
-    inner.addControl(barFill);
+    barFill.isHitTestVisible = false;
+    box.root.addControl(barFill);
 
-    const nextLab = mkLabel(nextText, {
-      fontSize: nextFont, color: '#ffffff70', width: barW, height: nextH,
-      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
+    const chevron = mkLabel('›', {
+      color: '#CBD8D0', fontSize: fsCapped(28, 1), width: chevronW, height: cardH,
+      align: 'center', hAlign: 'right', vAlign: 'center', noWrap: true,
     });
-    nextLab.left = px(68);
-    nextLab.top = px(barTop + barH + 5);
-    nextLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    inner.addControl(nextLab);
-
-    const coinH = Math.ceil(coinFont * 1.3);
-    const coinIcon = mkLabel('●', {
-      fontSize: coinFont, color: '#FFD54F', width: coinIconW, height: coinH,
-    });
-    coinIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
-    coinIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    coinIcon.left = px(-(coinValueW + 4));
-    coinIcon.top = px(top0);
-    inner.addControl(coinIcon);
-    const coinLab = mkLabel(coinText, {
-      fontSize: coinFont, color: '#FFE9B0', width: coinValueW, height: coinH,
-      align: 'right', hAlign: 'right', noWrap: true,
-    });
-    coinLab.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
-    coinLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    coinLab.top = px(top0);
-    inner.addControl(coinLab);
+    chevron.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    chevron.left = px(-pad + 2);
+    chevron.isHitTestVisible = false;
+    box.root.addControl(chevron);
   }
 
   // ===== ежедневный вход: 7 дней, бонус и анимация монет =====
   private addCheckinCard(col: StackPanel, colW: number): void {
     const state = checkinState();
-    const titleFont = fsCapped(14, 1);
-    const smallFont = fsCapped(11, 1);
-    const titleH = Math.ceil(titleFont * 1.5);
-    const dot = Math.min(30, Math.floor((colW - 40 - 6 * 5) / CHECKIN_DAYS));
-    const dotS = Math.max(18, dot);
-    const stripH = dotS;
+    const pad = 12;
+    const innerW = Math.max(160, colW - pad * 2);
+    const smallFont = fsCapped(10, 1);
+    const chipFont = fsCapped(10, 1);
+    const chipText = t('День %d из %d', state.todayDay, CHECKIN_DAYS);
+    const chipW = Math.max(58, Math.ceil(measureTextWidth(chipText, chipFont)) + 18);
+    const chipH = 24;
+    const titleText = t('Ежедневный вход');
+    const titleMaxW = Math.max(90, innerW - 42 - chipW - 8);
+    const titleFont = fitTextFontSize(titleText, titleMaxW, fsCapped(16, 1), 11);
+    const titleH = Math.ceil(titleFont * 1.4);
+    const headerH = Math.max(36, titleH + 4);
+    const circleS = Math.max(24, Math.min(32, Math.floor((innerW - 64 - 6 * 4) / CHECKIN_DAYS)));
+    const stripH = circleS;
     const btnH = 44;
-    const lineH = Math.ceil(smallFont * 1.5);
-    const cardH = titleH + 6 + stripH + 8 + (state.available ? btnH : lineH) + 20;
+    const hintH = Math.ceil(smallFont * 1.6);
+    const actionH = state.available ? btnH : hintH;
+    const cardH = pad + headerH + 9 + stripH + 10 + actionH + pad;
+
     const card = softPanel({
-      bg: '#FFFFFF0A',
-      border: state.available ? '#FFD54F88' : '#ffffff1A',
-      thickness: state.available ? 2 : 1,
-      corner: 12,
+      bg: '#171B0FDD',
+      border: MENU.gold,
+      thickness: 2,
+      corner: 15,
       height: cardH,
     });
     card.root.width = '100%';
     col.addControl(card.root);
 
-    const title = mkLabel(t('Ежедневный вход'), {
-      color: state.available ? SKIN.gold : '#ffffffC0',
-      fontSize: titleFont, width: colW - 24, height: titleH,
+    const gift = new GuiImage('checkinGift', menuIconTexture('gift', '#F4C542', 48));
+    gift.width = px(30);
+    gift.height = px(30);
+    gift.stretch = GuiImage.STRETCH_FILL;
+    gift.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    gift.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    gift.left = px(pad);
+    gift.top = px(pad + 1);
+    gift.isHitTestVisible = false;
+    card.root.addControl(gift);
+
+    const title = mkLabel(titleText, {
+      color: MENU.goldSoft,
+      fontSize: titleFont, width: titleMaxW, height: titleH,
       align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
     });
-    title.left = px(12);
-    title.top = px(8);
+    title.fontWeight = 'bold';
+    title.left = px(pad + 40);
+    title.top = px(pad + Math.max(0, Math.round((headerH - titleH) / 2)));
     title.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    title.isHitTestVisible = false;
     card.root.addControl(title);
 
+    const chip = softPanel({ bg: MENU.green, corner: chipH / 2, width: chipW, height: chipH });
+    chip.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    chip.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    chip.root.left = px(-pad);
+    chip.root.top = px(pad + Math.max(0, Math.round((headerH - chipH) / 2)));
+    chip.root.isHitTestVisible = false;
+    chip.root.isPointerBlocker = false;
+    const chipLab = mkLabel(chipText, {
+      color: '#FFFFFF', fontSize: chipFont, width: chipW, height: chipH,
+      align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
+    });
+    chipLab.fontWeight = 'bold';
+    chipLab.isHitTestVisible = false;
+    chip.root.addControl(chipLab);
+    card.root.addControl(chip.root);
+
+    const stripTop = pad + headerH + 9;
+    const stripW = CHECKIN_DAYS * circleS + (CHECKIN_DAYS - 1) * 4;
     const strip = new StackPanel('checkinStrip');
     strip.isVertical = false;
-    strip.spacing = 5;
-    strip.width = px(colW - 24);
+    strip.spacing = 4;
+    strip.width = px(stripW);
     strip.height = px(stripH);
-    strip.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    strip.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     strip.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    strip.top = px(8 + titleH + 6);
+    strip.left = px(pad);
+    strip.top = px(stripTop);
     card.root.addControl(strip);
     for (let day = 1; day <= CHECKIN_DAYS; day += 1) {
       const done = day <= state.completed;
       const today = state.available && day === state.todayDay;
       const circle = new Rectangle(`checkinDay${day}`);
-      circle.width = px(dotS);
-      circle.height = px(dotS);
-      circle.cornerRadius = dotS / 2;
+      circle.width = px(circleS);
+      circle.height = px(circleS);
+      circle.cornerRadius = circleS / 2;
       circle.thickness = today ? 2 : 1;
-      circle.color = today ? SKIN.gold : done ? '#58C36A' : '#ffffff33';
-      circle.background = done ? '#43A04766' : today ? '#FFD54F22' : '#FFFFFF0A';
+      circle.color = today ? MENU.gold : done ? '#00000000' : '#FFFFFF26';
+      circle.background = done ? '#F4C542' : today ? '#FFD54F1F' : '#FFFFFF0D';
       circle.isHitTestVisible = false;
       const num = mkLabel(done ? '✓' : String(day), {
-        fontSize: Math.max(9, Math.round(dotS * 0.48)),
-        color: done ? '#C8FFD3' : today ? SKIN.gold : '#ffffff66',
-        width: px(dotS), height: px(dotS), align: 'center', hAlign: 'center', vAlign: 'center',
+        fontSize: Math.max(9, Math.round(circleS * 0.45)),
+        color: done ? '#3B2B00' : today ? MENU.gold : '#FFFFFF80',
+        width: px(circleS), height: px(circleS), align: 'center', hAlign: 'center', vAlign: 'center',
       });
+      num.fontWeight = done ? 'bold' : 'normal';
       num.isHitTestVisible = false;
       circle.addControl(num);
       strip.addControl(circle);
       if (today) this.pulseToday(circle);
     }
 
+    // Справа от дней — сегодняшний бонус.
+    const bonusW = 60;
+    const bonus = new Container('checkinBonus');
+    bonus.width = px(bonusW);
+    bonus.height = px(stripH);
+    bonus.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    bonus.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    bonus.left = px(-pad);
+    bonus.top = px(stripTop);
+    bonus.isHitTestVisible = false;
+    bonus.isPointerBlocker = false;
+    card.root.addControl(bonus);
+    const bonusIcon = new GuiImage('checkinCoin', menuIconTexture('coin', '#F4C542', 48));
+    bonusIcon.width = px(20);
+    bonusIcon.height = px(20);
+    bonusIcon.stretch = GuiImage.STRETCH_FILL;
+    bonusIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    bonusIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    bonusIcon.left = px(-1);
+    bonusIcon.isHitTestVisible = false;
+    bonus.addControl(bonusIcon);
+    const bonusLab = mkLabel(`+${state.bonus}`, {
+      color: MENU.goldSoft, fontSize: fsCapped(15, 1), width: px(bonusW - 24), height: px(stripH),
+      align: 'right', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    bonusLab.fontWeight = 'bold';
+    bonusLab.isHitTestVisible = false;
+    bonus.addControl(bonusLab);
+
+    const actionTop = stripTop + stripH + 10;
     if (state.available) {
-      // Явная кнопка вместо «кликни куда-нибудь по карточке».
       const claimBtn = mkButton(t('Получить +%d ●', state.bonus), {
         height: btnH,
-        width: colW - 24,
-        fontSize: fsCapped(15, 1),
-        corner: 11,
+        width: innerW,
+        fontSize: fsCapped(16, 1),
+        corner: 12,
         theme: {
-          bg: '#2E7D32', hover: '#3DA34A', press: '#1B5E20',
+          bg: '#2E9E43', hover: '#3AB553', press: '#227A34',
           border: '#FFD54F',
+        },
+        onClick: () => {
+          const res = claimCheckin();
+          if (!res) return;
+          const r = claimBtn._currentMeasure;
+          this.animateCoins(r.left + r.width / 2, r.top + r.height / 2, res.coins);
+          claimBtn.metadata = { stopPulse: true };
+          this.pressButton(claimBtn);
+          claimBtn.isEnabled = false;
+          if (claimBtn.textBlock) claimBtn.textBlock.text = t('Получено!');
+          // Пересобираем меню после анимации, но только если игрок ещё в нём.
+          window.setTimeout(() => {
+            if (this.popups.parent) this.host.rebuild();
+          }, 1200);
         },
       });
       claimBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
       claimBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-      claimBtn.top = px(8 + titleH + 6 + stripH + 8);
-      claimBtn.onPointerUpObservable.clear();
-      claimBtn.onPointerUpObservable.add(() => {
-        const res = claimCheckin();
-        if (!res) return;
-        play('click');
-        const r = claimBtn._currentMeasure;
-        this.animateCoins(r.left + r.width / 2, r.top + r.height / 2, res.coins);
-        claimBtn.metadata = { stopPulse: true };
-        this.pressButton(claimBtn);
-        claimBtn.isEnabled = false;
-        if (claimBtn.textBlock) claimBtn.textBlock.text = t('Получено!');
-        // Пересобираем меню после анимации, но только если игрок ещё в нём.
-        window.setTimeout(() => {
-          if (this.popups.parent) this.host.rebuild();
-        }, 1200);
-      });
+      claimBtn.top = px(actionTop);
+      claimBtn.textBlock!.fontWeight = 'bold';
       card.root.addControl(claimBtn);
       this.pulseButton(claimBtn);
     } else {
       const hint = mkLabel(t('Серия: %d дн. · заходите завтра', Math.max(1, state.streak)), {
-        color: '#ffffff70',
-        fontSize: smallFont, width: colW - 24, height: lineH,
+        color: '#FFFFFF80',
+        fontSize: smallFont, width: innerW, height: hintH,
         align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
       });
-      hint.left = px(12);
-      hint.top = px(8 + titleH + 6 + stripH + 8);
+      hint.left = px(pad);
+      hint.top = px(actionTop);
       hint.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      hint.isHitTestVisible = false;
       card.root.addControl(hint);
+    }
+  }
+
+  // ===== «Выбери режим игры»: пресеты состава, челлендж и свой вариант =====
+  private addModeSection(col: StackPanel, colW: number): void {
+    this.addSectionTitle(col, t('Выбери режим игры'), colW);
+
+    const list = new StackPanel('modeList');
+    list.isVertical = true;
+    list.spacing = 8;
+    list.width = '100%';
+    col.addControl(list);
+
+    const cards: Array<{ preset: Preset; fill: Rectangle; check: GuiImage }> = [];
+    const paint = (): void => {
+      for (const item of cards) {
+        const active = presetActive(item.preset);
+        item.fill.color = active ? MENU.cardActiveBorder : MENU.cardBorder;
+        item.fill.thickness = active ? 2 : 1;
+        item.fill.background = active ? MENU.cardActive : MENU.card;
+        item.check.isVisible = active;
+      }
+    };
+
+    for (const preset of PRESETS) {
+      const kind: ModeRowKind = preset.id === '2local' ? 'duo' : preset.id === '4local' ? 'quad' : 'solo';
+      const row = this.addModeRow(list, colW, {
+        kind,
+        title: t(preset.title),
+        subtitle: preset.subtitle ? t(preset.subtitle) : '',
+        active: presetActive(preset),
+        onClick: () => {
+          applyPreset(preset);
+          paint();
+        },
+      });
+      cards.push({ preset, fill: row.fill, check: row.check });
+    }
+
+    // Челлендж дня — отдельный режим, запускается сразу, как и раньше.
+    const dailyDone = dailyRewardedToday();
+    this.addModeRow(list, colW, {
+      kind: 'daily',
+      title: t('Челлендж дня'),
+      subtitle: dailyDone
+        ? t('Сегодня пройдено')
+        : t('Один расклад для всех · серия: %d дн.', Math.max(1, checkinState().streak)),
+      onClick: () => this.host.onStart('daily'),
+    });
+
+    // Свой состав: открывает полные настройки партии.
+    this.addModeRow(list, colW, {
+      kind: 'custom',
+      title: t('Свой вариант'),
+      subtitle: t('Настройте игру по своему вкусу'),
+      onClick: () => openGameSetupOverlay(this.popups, () => this.host.rebuild()),
+    });
+
+    paint();
+  }
+
+  private addSectionTitle(col: StackPanel, text: string, colW: number): void {
+    const font = fsCapped(14, 1);
+    const textW = Math.ceil(measureTextWidth(text, font)) + 2;
+    const lineW = Math.max(14, Math.floor((colW - textW - 28) / 2));
+    const rowH = Math.max(26, Math.ceil(font * 1.8));
+    const row = new Container('sectionTitle');
+    row.width = '100%';
+    row.height = px(rowH);
+    col.addControl(row);
+
+    const leftLine = new Rectangle('sectionLineL');
+    leftLine.width = px(lineW);
+    leftLine.height = px(1);
+    leftLine.thickness = 0;
+    leftLine.background = '#DCE8DF4D';
+    leftLine.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    leftLine.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    leftLine.isHitTestVisible = false;
+    row.addControl(leftLine);
+
+    const rightLine = new Rectangle('sectionLineR');
+    rightLine.width = px(lineW);
+    rightLine.height = px(1);
+    rightLine.thickness = 0;
+    rightLine.background = '#DCE8DF4D';
+    rightLine.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    rightLine.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    rightLine.isHitTestVisible = false;
+    row.addControl(rightLine);
+
+    const lab = mkLabel(text, {
+      color: '#EDF4EF', fontSize: font, width: '100%', height: '100%',
+      align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
+    });
+    lab.fontWeight = 'bold';
+    lab.isHitTestVisible = false;
+    row.addControl(lab);
+  }
+
+  private addModeRow(
+    list: StackPanel,
+    colW: number,
+    opts: {
+      kind: ModeRowKind;
+      title: string;
+      subtitle: string;
+      active?: boolean;
+      onClick: () => void;
+    },
+  ): { fill: Rectangle; check: GuiImage; root: Container } {
+    const active = opts.active === true;
+    const pad = 12;
+    const avatarW = opts.kind === 'quad' || opts.kind === 'duo' ? 54 : 48;
+    const checkW = 34;
+    const textLeft = pad + avatarW + 11;
+    const textW = Math.max(90, colW - textLeft - checkW - pad);
+    const titleFont = fitTextFontSize(opts.title, Math.max(40, Math.floor(textW / 1.1)), fsCapped(16, 1), 13);
+    const subFont = fsCapped(11, 1);
+    // Заголовок подбираем так, чтобы он гарантированно влез в одну строку:
+    // Arial Bold шире обычного примерно на 7 %, поэтому ширину уменьшаем
+    // с запасом. Иначе вторая строка вылезала поверх подписи.
+    const titleH = Math.ceil(titleFont * 1.35);
+    const subH = opts.subtitle
+      ? Math.max(Math.ceil(subFont * 1.4), Math.ceil(estimateWrappedTextHeight(opts.subtitle, textW, subFont)))
+      : 0;
+    const contentH = titleH + (subH > 0 ? 2 + subH : 0);
+    const rowH = Math.max(72, contentH + 22);
+    const top0 = Math.max(8, Math.round((rowH - contentH) / 2));
+
+    const row = softPanel({
+      bg: active ? MENU.cardActive : MENU.card,
+      border: active ? MENU.cardActiveBorder : MENU.cardBorder,
+      thickness: active ? 2 : 1,
+      corner: 14,
+      height: rowH,
+    });
+    row.root.width = '100%';
+    row.root.hoverCursor = 'pointer';
+    row.root.isPointerBlocker = true;
+    row.root.onPointerUpObservable.add(() => {
+      play('click');
+      opts.onClick();
+    });
+    list.addControl(row.root);
+
+    this.addModeAvatar(row.root, opts.kind, pad, avatarW);
+
+    const title = mkLabel(opts.title, {
+      color: MENU.text, fontSize: titleFont, width: textW, height: titleH,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
+    });
+    title.fontWeight = 'bold';
+    title.left = px(textLeft);
+    title.top = px(top0);
+    title.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    title.isHitTestVisible = false;
+    row.root.addControl(title);
+
+    if (opts.subtitle) {
+      const sub = mkLabel(opts.subtitle, {
+        color: MENU.dim, fontSize: subFont, width: textW, height: subH,
+        align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
+      });
+      sub.left = px(textLeft);
+      sub.top = px(top0 + titleH + 2);
+      sub.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      sub.isHitTestVisible = false;
+      row.root.addControl(sub);
+    }
+
+    const check = new GuiImage('modeCheck', menuIconTexture('check', MENU.gold, 64));
+    check.width = px(29);
+    check.height = px(29);
+    check.stretch = GuiImage.STRETCH_FILL;
+    check.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    check.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    check.left = px(-pad);
+    check.isVisible = active;
+    check.isHitTestVisible = false;
+    check.isPointerBlocker = false;
+    row.root.addControl(check);
+
+    return { fill: row.fill, check, root: row.root };
+  }
+
+  private addModeAvatar(row: Container, kind: ModeRowKind, left: number, boxW: number): void {
+    const wrap = new Container('modeAvatar');
+    wrap.width = px(boxW);
+    wrap.height = px(boxW);
+    wrap.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    wrap.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    wrap.left = px(left);
+    wrap.isHitTestVisible = false;
+    wrap.isPointerBlocker = false;
+    row.addControl(wrap);
+
+    const avatar = (id: string, ring: string, size: number, x: number, y: number): void => {
+      const img = new GuiImage('modeAvatarImg', avatarTexture(id, ring));
+      img.width = px(size);
+      img.height = px(size);
+      img.stretch = GuiImage.STRETCH_FILL;
+      img.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      img.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      img.left = px(x);
+      img.top = px(y);
+      img.isHitTestVisible = false;
+      img.isPointerBlocker = false;
+      wrap.addControl(img);
+    };
+
+    if (kind === 'solo') {
+      avatar('guest', RING_PLAYER, 46, 0, 0);
+    } else if (kind === 'duo') {
+      avatar('guest', RING_PLAYER, 36, -10, 0);
+      avatar('guest', RING_PLAYER, 36, 10, 0);
+    } else if (kind === 'quad') {
+      avatar('guest', RING_PLAYER, 27, -12, -12);
+      avatar('guest', RING_PLAYER, 27, 12, -12);
+      avatar('guest', RING_PLAYER, 27, -12, 12);
+      avatar('guest', RING_PLAYER, 27, 12, 12);
+    } else if (kind === 'daily') {
+      const ring = new Rectangle('dailyIconBg');
+      ring.width = px(46);
+      ring.height = px(46);
+      ring.cornerRadius = 23;
+      ring.thickness = 0;
+      ring.background = '#3A2A08';
+      ring.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      ring.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      ring.isHitTestVisible = false;
+      wrap.addControl(ring);
+      const icon = new GuiImage('dailyGift', menuIconTexture('gift', '#F4C542', 48));
+      icon.width = px(26);
+      icon.height = px(26);
+      icon.stretch = GuiImage.STRETCH_FILL;
+      icon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      icon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      icon.isHitTestVisible = false;
+      wrap.addControl(icon);
+    } else {
+      const ring = new Rectangle('customIconBg');
+      ring.width = px(46);
+      ring.height = px(46);
+      ring.cornerRadius = 23;
+      ring.thickness = 0;
+      ring.background = MENU.purple;
+      ring.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      ring.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      ring.isHitTestVisible = false;
+      wrap.addControl(ring);
+      const icon = new GuiImage('customShuffle', menuIconTexture('shuffle', '#FFFFFF', 48));
+      icon.width = px(25);
+      icon.height = px(25);
+      icon.stretch = GuiImage.STRETCH_FILL;
+      icon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      icon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      icon.isHitTestVisible = false;
+      wrap.addControl(icon);
+    }
+  }
+
+  // ===== закреплённая нижняя навигация =====
+  private addBottomNav(root: Container, colW: number, navH: number, gap: number): void {
+    const bar = softPanel({
+      bg: MENU.nav,
+      border: MENU.navBorder,
+      thickness: 1,
+      corner: 18,
+      width: colW,
+      height: navH,
+    });
+    bar.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    bar.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_BOTTOM;
+    bar.root.top = px(-gap);
+    bar.root.isPointerBlocker = true;
+    root.addControl(bar.root);
+
+    const items: Array<{ icon: MenuIconName; color: string; label: string; onClick: () => void }> = [
+      {
+        icon: 'trophy', color: MENU.gold, label: t('Задания'),
+        onClick: () => {
+          play('click');
+          this.openAchievements();
+        },
+      },
+      {
+        icon: 'cart', color: '#E4EEE8', label: t('Магазин'),
+        onClick: () => {
+          play('click');
+          this.openShop();
+        },
+      },
+      {
+        icon: 'stats', color: '#C7D6CC', label: t('Статистика'),
+        onClick: () => {
+          play('click');
+          this.openStats();
+        },
+      },
+      {
+        icon: 'gear', color: '#C7D6CC', label: t('Настройки'),
+        onClick: () => {
+          play('click');
+          openGameSetupOverlay(this.popups, () => this.host.rebuild());
+        },
+      },
+    ];
+
+    const innerW = colW - 8;
+    const sepW = 1;
+    const itemW = Math.floor((innerW - sepW * (items.length - 1)) / items.length);
+    const row = new StackPanel('navRow');
+    row.isVertical = false;
+    row.spacing = 0;
+    row.width = px(innerW);
+    row.height = '100%';
+    row.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    row.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    bar.root.addControl(row);
+
+    const navFont = fsCapped(10, 1);
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      const cell = new Container(`navCell${i}`);
+      cell.width = px(itemW);
+      cell.height = '100%';
+      cell.isPointerBlocker = true;
+      cell.hoverCursor = 'pointer';
+
+      const hit = new Rectangle(`navHit${i}`);
+      hit.width = '100%';
+      hit.height = '100%';
+      hit.thickness = 0;
+      hit.background = '#FFFFFF01';
+      hit.isHitTestVisible = true;
+      hit.hoverCursor = 'pointer';
+      hit.onPointerUpObservable.add(item.onClick);
+      cell.addControl(hit);
+
+      const icon = new GuiImage(`navIcon${i}`, menuIconTexture(item.icon, item.color, 48));
+      icon.width = px(23);
+      icon.height = px(23);
+      icon.stretch = GuiImage.STRETCH_FILL;
+      icon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      icon.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      icon.top = px(10);
+      icon.isHitTestVisible = false;
+      icon.isPointerBlocker = false;
+      cell.addControl(icon);
+
+      const lab = mkLabel(item.label, {
+        color: '#E7F0EA', fontSize: navFont, width: '100%', height: px(16),
+        align: 'center', hAlign: 'center', vAlign: 'top', noWrap: true,
+      });
+      lab.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      lab.verticalAlignment = Control.VERTICAL_ALIGNMENT_BOTTOM;
+      lab.top = px(-8);
+      lab.isHitTestVisible = false;
+      cell.addControl(lab);
+
+      row.addControl(cell);
+      if (i < items.length - 1) {
+        const sep = new Rectangle(`navSep${i}`);
+        sep.width = px(sepW);
+        sep.height = px(30);
+        sep.thickness = 0;
+        sep.background = '#FFFFFF1C';
+        sep.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        sep.isHitTestVisible = false;
+        row.addControl(sep);
+      }
     }
   }
 
@@ -670,6 +1056,7 @@ export class MenuScreen {
       });
       label.left = px(x - 30 + (Math.random() * 80 - 40));
       label.top = px(y);
+      label.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
       label.zIndex = 900;
       label.isHitTestVisible = false;
       label.isPointerBlocker = false;
@@ -692,6 +1079,7 @@ export class MenuScreen {
     });
     total.left = px(x - 70);
     total.top = px(y - 10);
+    total.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     total.zIndex = 901;
     total.isHitTestVisible = false;
     total.isPointerBlocker = false;
