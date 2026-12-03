@@ -918,7 +918,7 @@ export type MenuIconName =
   | 'server' | 'person' | 'enter'
   | 'crown' | 'copy' | 'exit' | 'pin'
   | 'close' | 'clock' | 'robot' | 'note' | 'text' | 'cards'
-  | 'play' | 'left' | 'right';
+  | 'play' | 'left' | 'right' | 'gamepad';
 
 // Иконки меню рисуются на прозрачном фоне: масштабируются без мыла и
 // не требуют отдельной папки ассетов.
@@ -1316,8 +1316,65 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     ctx.lineTo(S * 0.62, S * 0.5);
     ctx.lineTo(S * 0.38, S * 0.74);
     ctx.stroke();
+  } else if (name === 'gamepad') {
+    // Корпус геймпада: белая заливка, а крестовина и кнопки вырезаны.
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.20, S * 0.46);
+    ctx.quadraticCurveTo(S * 0.06, S * 0.48, S * 0.08, S * 0.70);
+    ctx.quadraticCurveTo(S * 0.10, S * 0.83, S * 0.23, S * 0.77);
+    ctx.lineTo(S * 0.37, S * 0.65);
+    ctx.lineTo(S * 0.63, S * 0.65);
+    ctx.lineTo(S * 0.77, S * 0.77);
+    ctx.quadraticCurveTo(S * 0.90, S * 0.83, S * 0.92, S * 0.70);
+    ctx.quadraticCurveTo(S * 0.94, S * 0.48, S * 0.80, S * 0.46);
+    ctx.lineTo(S * 0.65, S * 0.35);
+    ctx.lineTo(S * 0.35, S * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = S * 0.055;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(S * 0.30, S * 0.45);
+    ctx.lineTo(S * 0.30, S * 0.59);
+    ctx.moveTo(S * 0.23, S * 0.52);
+    ctx.lineTo(S * 0.37, S * 0.52);
+    ctx.stroke();
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.arc(S * 0.66, S * 0.49, S * 0.028, 0, Math.PI * 2);
+    ctx.arc(S * 0.73, S * 0.55, S * 0.028, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
   }
 
+  const url = c.toDataURL('image/png');
+  cache.set(key, url);
+  return url;
+}
+
+/** Кольцо загрузки: вращается на месте, пока идёт запрос. */
+export function spinnerTexture(color = '#5BDB7A', size = 48): string {
+  const S = Math.max(32, Math.round(size / 8) * 8);
+  const key = `spinner:${color}:${S}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { c, ctx } = mk(S, S);
+  const cx = S * 0.5;
+  const cy = S * 0.5;
+  const r = S * 0.35;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = S * 0.11;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, -Math.PI * 0.5, Math.PI * 0.95);
+  ctx.stroke();
   const url = c.toDataURL('image/png');
   cache.set(key, url);
   return url;

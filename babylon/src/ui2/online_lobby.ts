@@ -10,7 +10,7 @@ import {
 } from '@babylonjs/gui';
 import { t } from '../core/lang';
 import { persistGet, persistSet } from '../core/persist';
-import { fs, loadSettings, MAX_NAME_LEN } from '../core/settings';
+import { fs, fsCapped, loadSettings, MAX_NAME_LEN } from '../core/settings';
 import { AuthError, RoomWithServer } from '../net/api';
 import {
   BoardListMsg,
@@ -44,7 +44,7 @@ import {
   wrapTextToWidth,
 } from './uiskin';
 import { measureTextWidth } from './uiskin';
-import { avatarTexture, menuBackdropTexture, menuIconTexture } from './skin_art';
+import { avatarTexture, menuBackdropTexture, menuIconTexture, spinnerTexture } from './skin_art';
 import { viewHeight, viewWidth } from './viewport';
 import { platform } from '../platform';
 import { showDomToast } from './dom_toast';
@@ -258,6 +258,8 @@ export class OnlineLobby {
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   private roomsTimer: ReturnType<typeof setInterval> | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private roomsSpinner: GuiImage | null = null;
+  private spinObserver: { remove(): void } | null = null;
 
   constructor(app: App) {
     this.app = app;
@@ -271,6 +273,8 @@ export class OnlineLobby {
 
   build(root: Container): void {
     this.stopTimers();
+    this.stopRoomsSpin();
+    this.roomsSpinner = null;
     root.clearControls();
 
     const vw = viewWidth();
@@ -337,14 +341,14 @@ export class OnlineLobby {
 
     const titleFont = this.fitFontSize();
     const titleRow = hrow(6);
-    titleRow.width = px(Math.max(120, this.avail - this.backBtnW - 10));
+    titleRow.width = px(Math.max(120, this.avail - this.backBtnW - 14));
     titleRow.height = px(46);
     titleRow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     titleRow.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     titleRow.left = px(this.backBtnW + 10);
     head.addControl(titleRow);
     const titlePlay = mkLabel(t('Игра'), {
-      fontSize: titleFont, color: '#FFFFFF', width: Math.ceil(measureTextWidth(t('Игра'), titleFont)) + 2,
+      fontSize: titleFont, color: '#FFFFFF', width: Math.ceil(measureTextWidth(t('Игра'), titleFont, true)) + 2,
       height: 46, align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
     });
     titlePlay.fontWeight = 'bold';
@@ -352,7 +356,7 @@ export class OnlineLobby {
     titleRow.addControl(titlePlay);
     const titleOnline = mkLabel(t('по сети'), {
       fontSize: titleFont, color: GOLD,
-      width: Math.ceil(measureTextWidth(t('по сети'), titleFont)) + 2,
+      width: Math.ceil(measureTextWidth(t('по сети'), titleFont, true)) + 2,
       height: 46, align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
     });
     titleOnline.fontWeight = 'bold';
@@ -391,6 +395,23 @@ export class OnlineLobby {
     signal.isHitTestVisible = false;
     statusRow.addControl(signal);
 
+    // Лёгкий силуэт геймпада в шапке: только на широких экранах, чтобы не
+    // задевать заголовок при крупном тексте.
+    if (this.avail >= 430) {
+      const pad = new GuiImage('onlGamepad', menuIconTexture('gamepad', '#6FE08A', 64));
+      pad.width = px(62);
+      pad.height = px(62);
+      pad.stretch = GuiImage.STRETCH_FILL;
+      pad.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+      pad.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      pad.top = px(-2);
+      pad.left = px(-2);
+      pad.alpha = 0.16;
+      pad.isHitTestVisible = false;
+      pad.isPointerBlocker = false;
+      head.addControl(pad);
+    }
+
     const bs = mkNote();
     this.busyLab = bs.lab;
     col.addControl(bs.root);
@@ -404,6 +425,9 @@ export class OnlineLobby {
     col.addControl(this.pageLobby);
 
     this.setPage(this.page);
+    // Пересборка экрана (например, после входа) создаёт новый список комнат:
+    // сразу показываем кэш или пустую карточку, не оставляя блок пустым.
+    if (this.page === 'rooms') this.renderRooms();
     this.applyPending(this.app.api.pendingRoom);
     // popups — ПОСЛЕДНИМ ребёнком root: иначе доска лидеров и списки
     // dropdown рисуются под страницами и не получают клики
@@ -414,11 +438,18 @@ export class OnlineLobby {
   }
 
   private fitFontSize(): number {
-    // Заголовок ужимается под «Назад», а не обрезается.
-    const full = t('Игра по сети');
-    const room = Math.max(120, this.avail - this.backBtnW - 10);
+    // Заголовок ужимается под «Назад», а не обрезается. Обе половины
+    // рисуются жирным, поэтому мерим их тем же начертанием и учитываем
+    // промежуток между словами.
+    const room = Math.max(120, this.avail - this.backBtnW - 16);
     let size = fs(22);
-    while (size > 12 && measureTextWidth(full, size) > room) size -= 1;
+    while (size > 12) {
+      const w = Math.ceil(measureTextWidth(t('Игра'), size, true)) + 2
+        + 6
+        + Math.ceil(measureTextWidth(t('по сети'), size, true)) + 2;
+      if (w <= room) break;
+      size -= 1;
+    }
     return size;
   }
 
@@ -709,15 +740,53 @@ export class OnlineLobby {
     this.pendingActions.addControl(this.pendingLeaveBtn);
     page.addControl(this.pendingBox);
 
-    this.playBtn = accentButton(t('Играть по сети'), BUTTON_STYLE.green, 58, fs(20));
+    const playLabel = t('Играть по сети');
+    const playFont = fsCapped(20, 1);
+    this.playBtn = accentButton(playLabel, BUTTON_STYLE.green, 58, playFont);
+    this.playBtn.textBlock!.fontWeight = 'bold';
     this.playBtn.onPointerUpObservable.add(() => void this.doQuick());
     page.addControl(this.playBtn);
+    // Геймпад слева и стрелка справа, как на крупной кнопке референса.
+    // Текст остаётся по центру: иконки смещены от его фактической ширины.
+    const playTextW = measureTextWidth(playLabel, playFont, true);
+    const padIcon = new GuiImage('onlPlayPad', menuIconTexture('gamepad', '#FFFFFF', 48));
+    padIcon.width = px(26);
+    padIcon.height = px(26);
+    padIcon.stretch = GuiImage.STRETCH_FILL;
+    padIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    padIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    padIcon.left = px(-(playTextW / 2 + 20));
+    padIcon.isHitTestVisible = false;
+    padIcon.isPointerBlocker = false;
+    this.playBtn.addControl(padIcon);
+    const playChev = new GuiImage('onlPlayChev', menuIconTexture('right', '#FFFFFF', 48));
+    playChev.width = px(18);
+    playChev.height = px(18);
+    playChev.stretch = GuiImage.STRETCH_FILL;
+    playChev.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    playChev.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    playChev.left = px(-16);
+    playChev.isHitTestVisible = false;
+    playChev.isPointerBlocker = false;
+    this.playBtn.addControl(playChev);
 
-    // Таблица лидеров — не главное действие экрана: компактная серая
-    // кнопка вместо второй крупной синей.
-    this.boardBtn = greyButton(t('Таблица лидеров'), 44, fs(15));
+    // Таблица лидеров — не главное действие экрана: компактная тёмная
+    // кнопка с иконкой кубка.
+    const boardLabel = t('Таблица лидеров');
+    this.boardBtn = greyButton(boardLabel, 46, fsCapped(15, 1));
     this.boardBtn.onPointerUpObservable.add(() => void this.openBoard());
     page.addControl(this.boardBtn);
+    const boardTextW = measureTextWidth(boardLabel, fsCapped(15, 1));
+    const trophy = new GuiImage('onlBoardTrophy', menuIconTexture('trophy', '#D9E4DD', 48));
+    trophy.width = px(20);
+    trophy.height = px(20);
+    trophy.stretch = GuiImage.STRETCH_FILL;
+    trophy.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    trophy.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    trophy.left = px(-(boardTextW / 2 + 18));
+    trophy.isHitTestVisible = false;
+    trophy.isPointerBlocker = false;
+    this.boardBtn.addControl(trophy);
 
     // Гость на Яндексе позже может войти по Yandex ID: пояснение и кнопка
     // появляются, когда текущий аккаунт не яндексовый.
@@ -742,8 +811,8 @@ export class OnlineLobby {
     tabs.height = px(stackTabs ? 46 * 2 + 8 : 46);
     tabs.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
     page.addControl(tabs);
-    this.tabCreateBtn = this.tabButton(t('Создать комнату'), 'create', tabs, !stackTabs);
-    this.tabCodeBtn = this.tabButton(t('Войти по коду'), 'code', tabs, !stackTabs);
+    this.tabCreateBtn = this.tabButton(t('Создать комнату'), 'create', tabs, !stackTabs, 'people');
+    this.tabCodeBtn = this.tabButton(t('Войти по коду'), 'code', tabs, !stackTabs, 'enter');
 
     // --- создать (за вкладкой)
     this.createBox = new StackPanel('onlCreate');
@@ -828,12 +897,23 @@ export class OnlineLobby {
       fontSize: fs(19), color: WHITE90, width: Math.max(120, this.avail - 52),
       height: 44, align: 'left', hAlign: 'left', vAlign: 'center',
     });
+    this.roomsTitleLab.fontWeight = 'bold';
     this.roomsTitleRow.addControl(this.roomsTitleLab);
 
     this.refreshBtn = greyButton('↻', 44, fs(20), 44);
     this.refreshBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
     this.refreshBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
     this.refreshBtn.onPointerUpObservable.add(() => { void this.refreshRooms(false); });
+    this.roomsSpinner = new GuiImage('roomsSpinner', spinnerTexture('#5BDB7A', 48));
+    this.roomsSpinner.width = px(22);
+    this.roomsSpinner.height = px(22);
+    this.roomsSpinner.stretch = GuiImage.STRETCH_FILL;
+    this.roomsSpinner.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    this.roomsSpinner.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    this.roomsSpinner.isVisible = false;
+    this.roomsSpinner.isHitTestVisible = false;
+    this.roomsSpinner.isPointerBlocker = false;
+    this.refreshBtn.addControl(this.roomsSpinner);
     this.roomsTitleRow.addControl(this.refreshBtn);
 
     // Примечание нужно только для ошибок загрузки; успешный счётчик живёт
@@ -873,11 +953,26 @@ export class OnlineLobby {
     return page;
   }
 
-  private tabButton(label: string, tab: 'create' | 'code', row: StackPanel, sideBySide: boolean): Button {
+  private tabButton(label: string, tab: 'create' | 'code', row: StackPanel, sideBySide: boolean, icon?: 'people' | 'enter'): Button {
     const active = (): boolean => this.roomsTab === tab;
     // В ряд — половина ширины; в колонке — вся ширина.
     const w = sideBySide ? Math.max(90, Math.floor((this.avail - 8) / 2)) : this.avail;
-    const b = greyButton(label, 46, fs(15), w);
+    const font = fs(15);
+    const b = greyButton(label, 46, font, w);
+    // Иконка слева от подписи, если вместе с ней текст ещё помещается.
+    if (icon && measureTextWidth(label, font) + 46 <= w) {
+      const textW = measureTextWidth(label, font);
+      const img = new GuiImage(`onlTabIcon`, menuIconTexture(icon, '#D9E4DD', 48));
+      img.width = px(19);
+      img.height = px(19);
+      img.stretch = GuiImage.STRETCH_FILL;
+      img.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      img.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      img.left = px(-(textW / 2 + 16));
+      img.isHitTestVisible = false;
+      img.isPointerBlocker = false;
+      b.addControl(img);
+    }
     b.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     b.onPointerEnterObservable.add(() => { b.background = active() ? TAB_ACTIVE.hover : GREY_THEME.hover; });
     b.onPointerOutObservable.add(() => { b.background = active() ? TAB_ACTIVE.bg : GREY_THEME.bg; });
@@ -1411,7 +1506,8 @@ export class OnlineLobby {
       if (!api.isOpen) return;
     }
     this.roomsLoading = true;
-    if (!quiet) this.setBusy(t('Собираем список комнат…'));
+    this.setRoomsSpin(!quiet);
+    this.updateButtons();
     try {
       const res = await api.roomsAll();
       // Комнаты, из которых вышли после финиша, больше не показываем.
@@ -1426,9 +1522,33 @@ export class OnlineLobby {
       this.setRoomsNote(t((e as Error).message) || t('Не удалось получить список'), true);
     }
     this.roomsLoading = false;
-    if (!quiet) this.setBusy('');
+    this.setRoomsSpin(false);
     if (this.page === 'rooms') this.renderRooms();
     this.updateButtons();
+  }
+
+  /** Вращающееся кольцо вместо значка обновления; страница не сдвигается. */
+  private setRoomsSpin(on: boolean): void {
+    if (this.roomsSpinner) this.roomsSpinner.isVisible = on;
+    if (this.refreshBtn?.textBlock) this.refreshBtn.textBlock.isVisible = !on;
+    if (on) this.startRoomsSpin();
+    else this.stopRoomsSpin();
+  }
+
+  private startRoomsSpin(): void {
+    if (this.spinObserver) return;
+    this.spinObserver = this.app.getScene().onBeforeRenderObservable.add(() => {
+      if (this.roomsSpinner) {
+        this.roomsSpinner.rotation = ((performance.now() % 900) / 900) * Math.PI * 2;
+      }
+    });
+  }
+
+  private stopRoomsSpin(): void {
+    if (this.spinObserver) {
+      this.spinObserver.remove();
+      this.spinObserver = null;
+    }
   }
 
   private setRoomsNote(text: string, warn: boolean): void {
@@ -1456,6 +1576,7 @@ export class OnlineLobby {
       titleW,
       fs(19),
       13,
+      true,
     );
     this.roomsTitleLab.fontSize = titleFont;
     this.roomsTitleLab.width = px(titleW);
@@ -1540,13 +1661,16 @@ export class OnlineLobby {
     const cardH = 14 + iconH + 6 + titleH + 4 + subH + 12 + buttonH + 14;
     card.root.height = px(cardH);
 
-    const icon = mkLabel('＋', {
-      fontSize: iconFont, color: SKIN.gold, width: 44, height: iconH,
-      align: 'center', hAlign: 'center', vAlign: 'top',
-    });
-    icon.top = px(14);
+    const iconSize = Math.max(34, Math.round(iconFont * 1.05));
+    const icon = new GuiImage('onlEmptyPeople', menuIconTexture('people', SKIN.gold, 64));
+    icon.width = px(iconSize);
+    icon.height = px(iconSize);
+    icon.stretch = GuiImage.STRETCH_FILL;
+    icon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
     icon.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    icon.top = px(14 + Math.round((iconH - iconSize) / 2));
     icon.isHitTestVisible = false;
+    icon.isPointerBlocker = false;
     card.root.addControl(icon);
 
     const title = mkLabel(t('Пока нет комнат'), {

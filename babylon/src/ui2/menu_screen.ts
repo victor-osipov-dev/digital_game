@@ -304,7 +304,12 @@ export class MenuScreen {
     col.addControl(hero);
 
     const titleText = appName();
-    const titleFont = fitFontSize(titleText, colW - 16, fs(38));
+    // Заголовок рисуется жирным и с обводкой: fitFontSize мерил обычное
+    // начертание, и при крупном тексте «Антисклероз» обрезался с двух сторон.
+    let titleFont = fitTextFontSize(titleText, colW - 20, fs(38), 12, true);
+    let titleOutline = Math.max(3, Math.round(titleFont * 0.06));
+    titleFont = fitTextFontSize(titleText, colW - 16 - titleOutline * 2, titleFont, 12, true);
+    titleOutline = Math.max(3, Math.round(titleFont * 0.06));
     const title = mkLabel(titleText, {
       color: MENU.gold,
       fontSize: titleFont,
@@ -315,7 +320,7 @@ export class MenuScreen {
     });
     title.fontWeight = 'bold';
     title.outlineColor = 'rgba(54,34,0,0.7)';
-    title.outlineWidth = Math.max(3, Math.round(titleFont * 0.06));
+    title.outlineWidth = titleOutline;
     col.addControl(title);
 
     const subtitleText = t('Для тренировки мозга');
@@ -1290,12 +1295,3 @@ export class MenuScreen {
 }
 
 export type { MenuHost } from './ports';
-
-function fitFontSize(text: string, avail: number, base: number): number {
-  let size = base;
-  while (size > 12) {
-    if (measureTextWidth(text, size) <= avail) break;
-    size -= 1;
-  }
-  return size;
-}

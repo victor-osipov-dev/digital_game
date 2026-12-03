@@ -695,7 +695,11 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
 
   const closeH = Math.max(46, Math.ceil(fs(16) * 1.35) + 14);
   // Витрина примерки: сукно и фишки выбранного товара, даже если он не куплен.
-  const previewH = 104;
+  // Фишки крупные — иначе примерку палитры и стола плохо видно.
+  const previewTileW = Math.max(40, Math.min(64, Math.round(contentWidth * 0.15)));
+  const previewTileH = Math.round(previewTileW * 1.4);
+  const previewGap = 8;
+  const previewH = Math.max(118, previewTileH + 58);
 
   // ===== витрина =====
   const preview = softPanel({ bg: '#FFFFFF08', border: '#ffffff22', thickness: 1, corner: 10 });
@@ -713,16 +717,16 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
   preview.root.addControl(previewFelt);
   const previewTiles = new StackPanel('shopPreviewTiles');
   previewTiles.isVertical = false;
-  previewTiles.spacing = 5;
-  previewTiles.width = px(3 * 26 + 10);
-  previewTiles.height = px(26);
+  previewTiles.spacing = previewGap;
+  previewTiles.width = px(3 * previewTileW + 2 * previewGap);
+  previewTiles.height = px(previewTileH);
   previewTiles.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
   previewTiles.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-  previewTiles.top = px(Math.round((previewH - 30 - 26) / 2) + 4);
+  previewTiles.top = px(4 + Math.round((previewH - 30 - previewTileH) / 2));
   previewTiles.isHitTestVisible = false;
   preview.root.addControl(previewTiles);
   const previewCap = mkLabel(t('Нажмите «Пример»'), {
-    color: '#ffffffA8', fontSize: fs(11), width: contentWidth, height: Math.ceil(fs(11) * 1.5),
+    color: '#ffffffA8', fontSize: fs(12), width: contentWidth, height: Math.ceil(fs(12) * 1.5),
     align: 'center', hAlign: 'center', vAlign: 'bottom', noWrap: true,
   });
   previewCap.verticalAlignment = Control.VERTICAL_ALIGNMENT_BOTTOM;
@@ -750,14 +754,14 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
       const img = new GuiImage(`previewTile${value}`, tileTexture(
         { id: value, color: 0, value, is_joker: false }, false, palette as TilePalette,
       ));
-      img.width = px(26);
-      img.height = px(26 * 1.4);
+      img.width = px(previewTileW);
+      img.height = px(previewTileH);
       img.stretch = GuiImage.STRETCH_FILL;
       img.isHitTestVisible = false;
       previewTiles.addControl(img);
     }
-    previewTiles.height = px(Math.round(26 * 1.4));
-    previewTiles.top = px(4 + Math.round((previewH - 30 - 26 * 1.4) / 2));
+    previewTiles.height = px(previewTileH);
+    previewTiles.top = px(4 + Math.round((previewH - 30 - previewTileH) / 2));
     previewCap.text = caption;
   };
 

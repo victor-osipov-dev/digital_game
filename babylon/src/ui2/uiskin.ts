@@ -542,9 +542,9 @@ export function estimateWrappedTextHeight(text: string, width: number, fontSize:
 
 // Подобрать кегль под доступную ширину: заголовки не должны обрезаться
 // справа при максимальном размере текста.
-export function fitTextFontSize(text: string, maxWidth: number, preferred: number, min = 11): number {
+export function fitTextFontSize(text: string, maxWidth: number, preferred: number, min = 11, bold = false): number {
   let size = Math.max(min, Math.round(preferred));
-  while (size > min && measureTextWidth(text, size) > maxWidth) size -= 1;
+  while (size > min && measureTextWidth(text, size, bold) > maxWidth) size -= 1;
   return size;
 }
 
@@ -602,17 +602,17 @@ export interface ButtonOpts {
 }
 
 // Реальная ширина текста при заданном размере шрифта (Arial).
-function textWidthPx(text: string, size: number): number {
+function textWidthPx(text: string, size: number, bold = false): number {
   const cv = document.createElement('canvas');
   const ctx = cv.getContext('2d');
-  if (!ctx) return text.length * size * 0.58;
-  ctx.font = `${size}px Arial, sans-serif`;
+  if (!ctx) return text.length * size * (bold ? 0.62 : 0.58);
+  ctx.font = `${bold ? 'bold ' : ''}${size}px Arial, sans-serif`;
   return ctx.measureText(text).width;
 }
 
 /** Ширина строки для раскладки: общая утилита для всех экранов. */
-export function measureTextWidth(text: string, fontSize: number): number {
-  return textWidthPx(text, fontSize);
+export function measureTextWidth(text: string, fontSize: number, bold = false): number {
+  return textWidthPx(text, fontSize, bold);
 }
 
 // Если палец/мышь отжались ВНЕ кнопки, Babylon не шлёт ей pointerup: она
