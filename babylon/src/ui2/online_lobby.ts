@@ -44,7 +44,7 @@ import {
   wrapTextToWidth,
 } from './uiskin';
 import { measureTextWidth } from './uiskin';
-import { menuBackdropTexture, menuIconTexture } from './skin_art';
+import { avatarTexture, menuBackdropTexture, menuIconTexture } from './skin_art';
 import { viewHeight, viewWidth } from './viewport';
 import { platform } from '../platform';
 import { showDomToast } from './dom_toast';
@@ -63,7 +63,6 @@ const NOTE = 'rgba(255,255,255,0.7)';
 const WARN = '#FF8A80';
 const WHITE90 = 'rgba(255,255,255,0.9)';
 const WHITE85 = 'rgba(255,255,255,0.85)';
-const WEAK50 = 'rgba(255,255,255,0.5)';
 const GREY_THEME: ButtonTheme = { bg: '#31363F', hover: '#3A404A', press: '#262B33' };
 const TAB_ACTIVE: ButtonTheme = { bg: '#37578C', hover: '#3B5D96', press: '#2C456E' };
 
@@ -236,6 +235,7 @@ export class OnlineLobby {
   private lobbyNoteLab!: ReturnType<typeof mkLabel>;
   private startBtn!: Button;
   private leaveBtn!: Button;
+  private lobbyStartIcon!: GuiImage;
 
   private pendingBox!: Container;
   private pendingLab!: ReturnType<typeof mkLabel>;
@@ -904,25 +904,128 @@ export class OnlineLobby {
     page.spacing = 12;
     page.isVisible = false;
 
-    this.lobbyCodeLab = headerLabel('', fs(24));
-    page.addControl(this.lobbyCodeLab);
-    this.lobbySeats = mkLabel('', { fontSize: fs(15), color: 'rgba(255,255,255,0.6)', width: '100%', height: 30 });
-    this.lobbySeats.resizeToFit = true;
-    this.lobbySeats.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-    page.addControl(this.lobbySeats);
+    const pad = 14;
+    const cardH = 154;
+    const card = softPanel({
+      bg: '#0D2015EE',
+      border: '#FFD54F',
+      thickness: 2,
+      corner: 20,
+      height: cardH,
+    });
+    card.root.width = '100%';
+    page.addControl(card.root);
 
-    // Код комнаты удобно передать друзьям: копируем в буфер обмена
-    // (SDK площадки или браузерный фолбэк).
+    const peopleCircle = new Rectangle('onlLobbyPeopleBg');
+    peopleCircle.width = px(66);
+    peopleCircle.height = px(66);
+    peopleCircle.cornerRadius = 33;
+    peopleCircle.thickness = 1;
+    peopleCircle.color = '#FFD54F66';
+    peopleCircle.background = '#1B2E1B';
+    peopleCircle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    peopleCircle.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    peopleCircle.left = px(pad);
+    peopleCircle.top = px(26);
+    peopleCircle.isHitTestVisible = false;
+    card.root.addControl(peopleCircle);
+    const peopleIcon = new GuiImage('onlLobbyPeople', menuIconTexture('people', '#F4C542', 64));
+    peopleIcon.width = px(38);
+    peopleIcon.height = px(38);
+    peopleIcon.stretch = GuiImage.STRETCH_FILL;
+    peopleIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    peopleIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    peopleIcon.isHitTestVisible = false;
+    peopleCircle.addControl(peopleIcon);
+
+    const textLeft = pad + 66 + 14;
+    const textW = Math.max(120, this.avail - textLeft - pad);
+    this.lobbyCodeLab = mkLabel('', {
+      fontSize: fs(24), color: '#FFFFFF', width: textW, height: 32,
+      align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    this.lobbyCodeLab.fontWeight = 'bold';
+    this.lobbyCodeLab.left = px(textLeft);
+    this.lobbyCodeLab.top = px(18);
+    this.lobbyCodeLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    this.lobbyCodeLab.isHitTestVisible = false;
+    card.root.addControl(this.lobbyCodeLab);
+
+    this.lobbySeats = mkLabel('', {
+      fontSize: fs(13), color: '#B8CABE', width: textW, height: 38,
+      align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
+    });
+    this.lobbySeats.left = px(textLeft);
+    this.lobbySeats.top = px(52);
+    this.lobbySeats.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    this.lobbySeats.isHitTestVisible = false;
+    card.root.addControl(this.lobbySeats);
+
     const copyText = t('Скопировать код');
-    const copyBtn = greyButton(
-      copyText,
-      SMALL_H,
-      fs(15),
-      Math.max(150, Math.round(measureTextWidth(copyText, fs(15))) + 32),
-    );
+    const copyFont = fs(14);
+    const copyW = Math.min(textW, Math.ceil(measureTextWidth(copyText, copyFont)) + 54);
+    const copyBtn = mkButton(copyText, {
+      height: 38,
+      width: copyW,
+      fontSize: copyFont,
+      corner: 12,
+      theme: {
+        bg: '#152A1D', hover: '#1E3928', press: '#0F2016', border: '#FFD54F',
+      },
+      onClick: () => void this.doCopyCode(),
+    });
     copyBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-    copyBtn.onPointerUpObservable.add(() => void this.doCopyCode());
-    page.addControl(copyBtn);
+    copyBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    copyBtn.left = px(textLeft);
+    copyBtn.top = px(96);
+    const copyIcon = new GuiImage('onlLobbyCopy', menuIconTexture('copy', '#FFD54F', 40));
+    copyIcon.width = px(17);
+    copyIcon.height = px(17);
+    copyIcon.stretch = GuiImage.STRETCH_FILL;
+    copyIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    copyIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    copyIcon.left = px(-(Math.ceil(measureTextWidth(copyText, copyFont)) / 2 + 14));
+    copyIcon.isHitTestVisible = false;
+    copyIcon.isPointerBlocker = false;
+    copyBtn.addControl(copyIcon);
+    card.root.addControl(copyBtn);
+
+    // ===== «Места в комнате» =====
+    const secRow = new Container('onlLobbySeatsTitle');
+    secRow.width = '100%';
+    secRow.height = px(30);
+    page.addControl(secRow);
+    const pin = new GuiImage('onlLobbyPin', menuIconTexture('pin', '#FFD54F', 40));
+    pin.width = px(16);
+    pin.height = px(16);
+    pin.stretch = GuiImage.STRETCH_FILL;
+    pin.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    pin.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    pin.left = px(2);
+    pin.isHitTestVisible = false;
+    secRow.addControl(pin);
+    const seatsTitle = t('Места в комнате');
+    const seatsFont = fs(16);
+    const seatsTextW = Math.ceil(measureTextWidth(seatsTitle, seatsFont)) + 2;
+    const seatsLab = mkLabel(seatsTitle, {
+      fontSize: seatsFont, color: '#FFFFFF', width: seatsTextW, height: 30,
+      align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    seatsLab.fontWeight = 'bold';
+    seatsLab.left = px(24);
+    seatsLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    seatsLab.isHitTestVisible = false;
+    secRow.addControl(seatsLab);
+    const secLine = new Rectangle('onlLobbySeatsLine');
+    secLine.width = px(Math.max(16, this.avail - (24 + seatsTextW + 12)));
+    secLine.height = px(1);
+    secLine.thickness = 0;
+    secLine.background = '#FFFFFF33';
+    secLine.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    secLine.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    secLine.left = px(24 + seatsTextW + 10);
+    secLine.isHitTestVisible = false;
+    secRow.addControl(secLine);
 
     this.lobbyPlayers = new StackPanel('onlPlayers');
     this.lobbyPlayers.isVertical = true;
@@ -931,25 +1034,97 @@ export class OnlineLobby {
     this.lobbyPlayers.height = px(PLAYERS_MIN_H);
     page.addControl(this.lobbyPlayers);
 
-    const hint = mkLabel(t('Для начала нужны двое живых игроков — остальные места займут боты.'), {
-      fontSize: fs(14),
-      color: WEAK50,
-      width: '100%',
-      height: 40,
+    // ===== пояснение =====
+    const infoText = t('Для начала нужны двое живых игроков — остальные места займут боты.');
+    const infoFont = fs(13);
+    const infoW = Math.max(120, this.avail - 56 - 14);
+    const infoTextWrapped = wrapTextToWidth(infoText, infoW, infoFont);
+    const infoTextH = estimateWrappedTextHeight(infoTextWrapped, infoW, infoFont);
+    const infoH = Math.max(66, infoTextH + 22);
+    const info = softPanel({
+      bg: '#0C1B13CC', border: '#FFFFFF14', thickness: 1, corner: 14, height: infoH,
     });
-    hint.resizeToFit = true;
-    hint.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-    page.addControl(hint);
+    info.root.width = '100%';
+    page.addControl(info.root);
+    const infoCircle = new Rectangle('onlLobbyInfoBg');
+    infoCircle.width = px(28);
+    infoCircle.height = px(28);
+    infoCircle.cornerRadius = 14;
+    infoCircle.thickness = 1;
+    infoCircle.color = '#FFD54F';
+    infoCircle.background = '#14251A';
+    infoCircle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    infoCircle.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    infoCircle.left = px(14);
+    infoCircle.isHitTestVisible = false;
+    info.root.addControl(infoCircle);
+    const infoI = mkLabel('i', {
+      fontSize: fs(15), color: '#FFD54F', width: px(28), height: px(28),
+      align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
+    });
+    infoI.fontWeight = 'bold';
+    infoI.isHitTestVisible = false;
+    infoCircle.addControl(infoI);
+    const infoLab = mkLabel(infoTextWrapped, {
+      fontSize: infoFont, color: '#C7D6CC', width: infoW,
+      height: Math.max(20, infoTextH),
+      align: 'left', hAlign: 'left', vAlign: 'center', noWrap: false,
+    });
+    infoLab.left = px(52);
+    infoLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    infoLab.isHitTestVisible = false;
+    info.root.addControl(infoLab);
 
     const ln = mkNote();
     this.lobbyNoteLab = ln.lab;
     page.addControl(ln.root);
 
-    this.startBtn = accentButton(t('Начать партию'), BUTTON_STYLE.green, 52, fs(18));
-    this.startBtn.onPointerUpObservable.add(() => void this.doStart());
+    const startLabel = t('Ждём игроков');
+    this.startBtn = mkButton(startLabel, {
+      height: 56,
+      fontSize: fs(19),
+      corner: 14,
+      theme: {
+        bg: '#2FA84E', hover: '#39BE5C', press: '#21833C', border: '#7CE68E',
+      },
+      onClick: () => void this.doStart(),
+    });
+    this.startBtn.width = '100%';
+    this.startBtn.textBlock!.fontWeight = 'bold';
+    this.startBtn.disabledColor = '#2F9E48';
+    const startTextW = measureTextWidth(startLabel, fs(19));
+    this.lobbyStartIcon = new GuiImage('onlLobbyStartPeople', menuIconTexture('people', '#FFFFFF', 48));
+    this.lobbyStartIcon.width = px(24);
+    this.lobbyStartIcon.height = px(24);
+    this.lobbyStartIcon.stretch = GuiImage.STRETCH_FILL;
+    this.lobbyStartIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    this.lobbyStartIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    this.lobbyStartIcon.left = px(-(startTextW / 2 + 22));
+    this.lobbyStartIcon.isHitTestVisible = false;
+    this.lobbyStartIcon.isPointerBlocker = false;
+    this.startBtn.addControl(this.lobbyStartIcon);
     page.addControl(this.startBtn);
-    this.leaveBtn = greyButton(t('Выйти'), ROUND_H, fs(15));
-    this.leaveBtn.onPointerUpObservable.add(() => void this.doLeaveRoom());
+
+    this.leaveBtn = mkButton(t('Выйти'), {
+      height: 50,
+      fontSize: fs(16),
+      corner: 14,
+      theme: {
+        bg: '#25342B', hover: '#30453A', press: '#1A261F', border: '#FFFFFF14',
+      },
+      onClick: () => void this.doLeaveRoom(),
+    });
+    this.leaveBtn.width = '100%';
+    const exitIcon = new GuiImage('onlLobbyExit', menuIconTexture('exit', '#E4EEE8', 48));
+    exitIcon.width = px(21);
+    exitIcon.height = px(21);
+    exitIcon.stretch = GuiImage.STRETCH_FILL;
+    exitIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    exitIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    exitIcon.left = px(-(measureTextWidth(t('Выйти'), fs(16)) / 2 + 18));
+    exitIcon.isHitTestVisible = false;
+    exitIcon.isPointerBlocker = false;
+    this.leaveBtn.addControl(exitIcon);
     page.addControl(this.leaveBtn);
     return page;
   }
@@ -1660,25 +1835,100 @@ export class OnlineLobby {
     // Сервер присылает ВСЕ места, включая пустые: считаем занятые сами,
     // иначе «Начать» была бы всегда доступна.
     let taken = 0;
+    const seatH = 46;
+    const seatGap = 6;
     for (const p of room.players) {
       if (!p.empty) taken += 1;
+      const isMe = p.seat === room.you;
+      const showCrown = isMe && room.isHost;
+      const row = softPanel({
+        bg: isMe ? '#1A2C16' : '#0F1E15CC',
+        border: isMe ? '#B7E86A' : '#FFFFFF14',
+        thickness: isMe ? 2 : 1,
+        corner: 12,
+        height: seatH,
+      });
+      row.root.width = '100%';
+      this.lobbyPlayers.addControl(row.root);
+
+      if (p.empty) {
+        const circle = new Rectangle('lobbyEmptyAvatar');
+        circle.width = px(34);
+        circle.height = px(34);
+        circle.cornerRadius = 17;
+        circle.thickness = 0;
+        circle.background = '#16261D';
+        circle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+        circle.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        circle.left = px(8);
+        circle.isHitTestVisible = false;
+        row.root.addControl(circle);
+        const silhouette = new GuiImage('lobbyEmptyPerson', menuIconTexture('person', '#72857A', 40));
+        silhouette.width = px(18);
+        silhouette.height = px(18);
+        silhouette.stretch = GuiImage.STRETCH_FILL;
+        silhouette.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+        silhouette.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        silhouette.isHitTestVisible = false;
+        circle.addControl(silhouette);
+      } else {
+        const av = new GuiImage('lobbyAvatar', avatarTexture('guest', isMe ? '#7CE68E' : '#5BC46B'));
+        av.width = px(34);
+        av.height = px(34);
+        av.stretch = GuiImage.STRETCH_FILL;
+        av.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+        av.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        av.left = px(8);
+        av.isHitTestVisible = false;
+        row.root.addControl(av);
+      }
+
       let nick = p.nick;
       if (p.empty) nick = t('— свободно —');
       else if (!p.connected) nick += t(' (нет связи)');
-      if (p.seat === room.you) nick = t('» ') + nick;
-      const line = mkLabel(t('Место %d:  %s', p.seat + 1, nick), {
-        fontSize: fs(15),
-        color: p.seat === room.you ? '#90CAF9' : WHITE85,
-        width: '100%',
-        height: 22,
+      if (isMe) nick = t('» ') + nick;
+      const text = t('Место %d:  %s', p.seat + 1, nick);
+      const labelLeft = 8 + 34 + 12;
+      const labelRight = showCrown ? 38 : 12;
+      const labelW = Math.max(60, this.avail - labelLeft - labelRight);
+      const labelFont = fitTextFontSize(text, labelW, fs(15), 11);
+      const color = p.empty
+        ? '#8A9A90'
+        : !p.connected
+          ? '#FFB4A8'
+          : isMe
+            ? '#8CFF9E'
+            : '#F2F5F2';
+      const line = mkLabel(text, {
+        fontSize: labelFont,
+        color,
+        width: labelW,
+        height: seatH,
+        align: 'left',
         hAlign: 'left',
+        vAlign: 'center',
+        noWrap: true,
       });
-      line.resizeToFit = true;
-      line.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-      this.lobbyPlayers.addControl(line);
+      line.left = px(labelLeft);
+      line.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      line.isHitTestVisible = false;
+      row.root.addControl(line);
+
+      if (showCrown) {
+        const crown = new GuiImage('lobbyCrown', menuIconTexture('crown', '#B6F05A', 48));
+        crown.width = px(23);
+        crown.height = px(23);
+        crown.stretch = GuiImage.STRETCH_FILL;
+        crown.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+        crown.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        crown.left = px(-10);
+        crown.isHitTestVisible = false;
+        row.root.addControl(crown);
+      }
     }
+    this.lobbyPlayers.height = px(room.players.length * seatH + Math.max(0, room.players.length - 1) * seatGap);
     this.lobbyReady = taken >= 2;
-    this.lobbySeats.text = t('%s · свободно %d из %d · первый ход: %s',
+    this.lobbySeats.text = t('%s · Свободно %d из %d · Первый ход: %s',
       t(this.app.api.ref?.name ?? '?'), Math.max(0, room.seats - taken), room.seats,
       room.require30 ? t('от 30') : t('любой'));
 
@@ -1688,10 +1938,13 @@ export class OnlineLobby {
       setButtonLabel(this.startBtn, this.lobbyReady
         ? t('Начать партию')
         : t('Ждём игроков (%d из %d)', taken, room.seats));
+      const startLabel = this.startBtn.textBlock?.text ?? '';
+      const startFont = this.startBtn.fontSizeInPixels || fs(19);
+      this.lobbyStartIcon.left = px(-(measureTextWidth(startLabel, startFont) / 2 + 22));
     }
     setNote(this.lobbyNoteLab, taken >= room.seats
       ? t('Все на месте. %s', isHost ? t('Начинайте.') : t('Ждём, начнёт хост.'))
-      : t('Ждём остальных игроков (%d из %d).', taken, room.seats), false);
+      : '', false);
     this.updateButtons();
   }
 

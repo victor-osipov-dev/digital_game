@@ -916,6 +916,7 @@ export type MenuIconName =
   | 'coin' | 'plus' | 'trophy' | 'cart' | 'stats' | 'gear'
   | 'people' | 'check' | 'gift' | 'shuffle'
   | 'server' | 'person' | 'enter'
+  | 'crown' | 'copy' | 'exit' | 'pin'
   | 'close' | 'clock' | 'robot' | 'note' | 'text' | 'cards'
   | 'play' | 'left' | 'right';
 
@@ -1092,6 +1093,66 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     ctx.lineTo(S * 0.56, S * 0.61);
     ctx.closePath();
     ctx.fill();
+  } else if (name === 'crown') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.16, S * 0.7);
+    ctx.lineTo(S * 0.16, S * 0.3);
+    ctx.lineTo(S * 0.34, S * 0.48);
+    ctx.lineTo(S * 0.5, S * 0.22);
+    ctx.lineTo(S * 0.66, S * 0.48);
+    ctx.lineTo(S * 0.84, S * 0.3);
+    ctx.lineTo(S * 0.84, S * 0.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    roundRect(ctx, S * 0.18, S * 0.74, S * 0.64, S * 0.10, S * 0.03);
+    ctx.fill();
+  } else if (name === 'copy') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.08;
+    ctx.beginPath();
+    roundRect(ctx, S * 0.18, S * 0.18, S * 0.46, S * 0.54, S * 0.07);
+    ctx.stroke();
+    ctx.beginPath();
+    roundRect(ctx, S * 0.36, S * 0.30, S * 0.46, S * 0.54, S * 0.07);
+    ctx.stroke();
+  } else if (name === 'exit') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.075;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.28, S * 0.18);
+    ctx.lineTo(S * 0.16, S * 0.18);
+    ctx.lineTo(S * 0.16, S * 0.82);
+    ctx.lineTo(S * 0.28, S * 0.82);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.34, S * 0.5);
+    ctx.lineTo(S * 0.82, S * 0.5);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.86, S * 0.5);
+    ctx.lineTo(S * 0.70, S * 0.39);
+    ctx.lineTo(S * 0.70, S * 0.61);
+    ctx.closePath();
+    ctx.fill();
+  } else if (name === 'pin') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.4, S * 0.27, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.5, S * 0.64);
+    ctx.lineTo(S * 0.33, S * 0.44);
+    ctx.lineTo(S * 0.67, S * 0.44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.4, S * 0.10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
   } else if (name === 'check') {
     ctx.beginPath();
     ctx.arc(S * 0.5, S * 0.5, S * 0.46, 0, Math.PI * 2);
