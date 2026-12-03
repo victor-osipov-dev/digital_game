@@ -24,7 +24,6 @@ import {
   checkinState,
   claimCheckin,
   coins,
-  dailyRewardedToday,
   rankFor,
 } from '../core/meta';
 import {
@@ -44,6 +43,7 @@ function px1(n: number): string {
 
 // Цветные кольца вокруг аватаров: игрок и бот визуально различаются.
 const RING_PLAYER = '#5BC46B';
+const RING_BOT = '#A98BE8';
 
 // Палитра главного меню: тёмная зелень, тёплое золото и сдержанные
 // серо-зелёные подписи. Фишки и аватары остаются из общей темы игры.
@@ -120,10 +120,18 @@ export class MenuScreen {
     col.isVertical = true;
     col.width = px(colW);
     col.paddingLeft = '0px';
-    col.paddingTop = px(4);
+    col.paddingTop = '0px';
     col.paddingBottom = px(10);
     col.spacing = 10;
     scroll.addControl(col);
+
+    // StackPanel не сдвигает детей через paddingTop — добавляем явный
+    // верхний отступ, чтобы шапка не прилипала к краю экрана.
+    const topSpace = new Control('menuTopSpace');
+    topSpace.height = px(10);
+    topSpace.isHitTestVisible = false;
+    topSpace.isPointerBlocker = false;
+    col.addControl(topSpace);
 
     this.popups = new Container('popups');
     this.popups.width = px(vw);
@@ -354,7 +362,6 @@ export class MenuScreen {
     const level = rank.index + 1;
     const xpNow = Math.round(rank.progress * 100);
     const xpNeed = 100;
-    const cardH = 76;
     const pad = 12;
     const avatarS = 48;
     const chevronW = 18;
@@ -363,8 +370,15 @@ export class MenuScreen {
     const barW = textW;
     const nameFont = fsCapped(18, 1);
     const levelFont = fsCapped(11, 1);
-    const nameH = Math.ceil(nameFont * 1.35);
-    const levelH = Math.ceil(levelFont * 1.45);
+    const nameH = Math.ceil(nameFont * 1.2);
+    const levelH = Math.ceil(levelFont * 1.3);
+    const barH = 6;
+    // Вертикальная раскладка считается от текста, а полоса прогресса
+    // получает собственный нижний отступ — раньше она прилипала к краю.
+    const nameTop = 10;
+    const levelTop = nameTop + nameH + 1;
+    const barTop = levelTop + levelH + 4;
+    const cardH = Math.max(76, barTop + barH + 13);
 
     const box = softPanel({
       bg: MENU.card, border: MENU.cardBorder, thickness: 1, corner: 14, height: cardH,
@@ -393,7 +407,7 @@ export class MenuScreen {
     });
     nameLab.fontWeight = 'bold';
     nameLab.left = px(textLeft);
-    nameLab.top = px(13);
+    nameLab.top = px(nameTop);
     nameLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     nameLab.isHitTestVisible = false;
     box.root.addControl(nameLab);
@@ -403,16 +417,15 @@ export class MenuScreen {
       align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
     });
     levelLab.left = px(textLeft);
-    levelLab.top = px(15 + nameH);
+    levelLab.top = px(levelTop);
     levelLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     levelLab.isHitTestVisible = false;
     box.root.addControl(levelLab);
 
-    const barTop = 17 + nameH + levelH;
     const barBg = new Rectangle('rankBarBg');
     barBg.width = px(barW);
-    barBg.height = px(7);
-    barBg.cornerRadius = 4;
+    barBg.height = px(barH);
+    barBg.cornerRadius = 3;
     barBg.thickness = 0;
     barBg.background = '#FFFFFF24';
     barBg.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
@@ -424,8 +437,8 @@ export class MenuScreen {
 
     const barFill = new Rectangle('rankBarFill');
     barFill.width = px(Math.max(3, Math.round(barW * rank.progress)));
-    barFill.height = px(7);
-    barFill.cornerRadius = 4;
+    barFill.height = px(barH);
+    barFill.cornerRadius = 3;
     barFill.thickness = 0;
     barFill.background = rank.isMax ? '#9BE7A5' : MENU.gold;
     barFill.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
@@ -626,7 +639,7 @@ export class MenuScreen {
     }
   }
 
-  // ===== «Выбери режим игры»: пресеты состава, челлендж и свой вариант =====
+  // ===== «Выбери режим игры»: пресеты состава и свой вариант =====
   private addModeSection(col: StackPanel, colW: number): void {
     this.addSectionTitle(col, t('Выбери режим игры'), colW);
 
@@ -648,30 +661,12 @@ export class MenuScreen {
     };
 
     for (const preset of PRESETS) {
-      const kind: ModeRowKind = preset.id === '2local' ? 'duo' : preset.id === '4local' ? 'quad' : 'solo';
-      const row = this.addModeRow(list, colW, {
-        kind,
-        title: t(preset.title),
-        subtitle: preset.subtitle ? t(preset.subtitle) : '',
-        active: presetActive(preset),
-        onClick: () => {
-          applyPreset(preset);
-          paint();
-        },
+      const row = this.addPresetRow(list, colW, preset, () => {
+        applyPreset(preset);
+        paint();
       });
       cards.push({ preset, fill: row.fill, check: row.check });
     }
-
-    // Челлендж дня — отдельный режим, запускается сразу, как и раньше.
-    const dailyDone = dailyRewardedToday();
-    this.addModeRow(list, colW, {
-      kind: 'daily',
-      title: t('Челлендж дня'),
-      subtitle: dailyDone
-        ? t('Сегодня пройдено')
-        : t('Один расклад для всех · серия: %d дн.', Math.max(1, checkinState().streak)),
-      onClick: () => this.host.onStart('daily'),
-    });
 
     // Свой состав: открывает полные настройки партии.
     this.addModeRow(list, colW, {
@@ -682,6 +677,108 @@ export class MenuScreen {
     });
 
     paint();
+  }
+
+  // Строка готового состава: каждый человек и бот нарисован отдельно,
+  // группы разделены вертикальной линией — как в прежнем меню.
+  private addPresetRow(
+    list: StackPanel,
+    colW: number,
+    preset: Preset,
+    onClick: () => void,
+  ): { fill: Rectangle; check: GuiImage } {
+    const humans = preset.humans;
+    const bots = preset.bots;
+    const total = humans + bots;
+    const bothRoles = humans > 0 && bots > 0;
+    const gap = 4;
+    const dividerW = bothRoles ? 3 : 0;
+    const count = total + (bothRoles ? 1 : 0);
+    const groupWidth = (avatar: number): number => avatar * total + dividerW + gap * Math.max(0, count - 1);
+    let avatar = Math.min(36, Math.max(32, Math.round(fsCapped(16, 1) * 1.65)));
+    const maxGroupW = Math.floor(colW * 0.45);
+    while (avatar > 26 && groupWidth(avatar) > maxGroupW) avatar -= 2;
+    const chipsW = groupWidth(avatar);
+
+    const pad = 12;
+    const checkW = 34;
+    const textLeft = pad + chipsW + 11;
+    const textW = Math.max(80, colW - textLeft - checkW - pad);
+    const titleFont = fsCapped(15, 1);
+    const titleH = Math.max(
+      Math.ceil(titleFont * 1.35),
+      Math.ceil(estimateWrappedTextHeight(t(preset.title), textW - 8, titleFont)),
+    );
+    const rowH = Math.max(80, titleH + 28);
+
+    const row = softPanel({
+      bg: MENU.card, border: MENU.cardBorder, thickness: 1, corner: 14, height: rowH,
+    });
+    row.root.width = '100%';
+    row.root.hoverCursor = 'pointer';
+    row.root.isPointerBlocker = true;
+    row.root.onPointerUpObservable.add(() => {
+      play('click');
+      onClick();
+    });
+    list.addControl(row.root);
+
+    const chips = new StackPanel('presetChips');
+    chips.isVertical = false;
+    chips.spacing = gap;
+    chips.width = px(chipsW);
+    chips.height = px(avatar);
+    chips.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    chips.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    chips.left = px(pad);
+    row.root.addControl(chips);
+
+    const addChip = (id: string, ring: string): void => {
+      const img = new GuiImage('presetChip', avatarTexture(id, ring));
+      img.width = px(avatar);
+      img.height = px(avatar);
+      img.stretch = GuiImage.STRETCH_FILL;
+      img.isHitTestVisible = false;
+      img.isPointerBlocker = false;
+      chips.addControl(img);
+    };
+    for (let i = 0; i < humans; i += 1) addChip('guest', RING_PLAYER);
+    if (bothRoles) {
+      const divider = new Rectangle('presetDivider');
+      divider.width = px(dividerW);
+      divider.height = px(Math.round(avatar * 0.92));
+      divider.cornerRadius = 2;
+      divider.thickness = 0;
+      divider.background = '#FFFFFF99';
+      divider.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      divider.isHitTestVisible = false;
+      chips.addControl(divider);
+    }
+    for (let i = 0; i < bots; i += 1) addChip('robot', RING_BOT);
+
+    const title = mkLabel(t(preset.title), {
+      color: MENU.text, fontSize: titleFont, width: textW, height: titleH,
+      align: 'left', hAlign: 'left', vAlign: 'center', noWrap: false,
+    });
+    title.fontWeight = 'bold';
+    title.left = px(textLeft);
+    title.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    title.isHitTestVisible = false;
+    row.root.addControl(title);
+
+    const check = new GuiImage('modeCheck', menuIconTexture('check', MENU.gold, 64));
+    check.width = px(29);
+    check.height = px(29);
+    check.stretch = GuiImage.STRETCH_FILL;
+    check.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    check.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    check.left = px(-pad);
+    check.isVisible = presetActive(preset);
+    check.isHitTestVisible = false;
+    check.isPointerBlocker = false;
+    row.root.addControl(check);
+
+    return { fill: row.fill, check };
   }
 
   private addSectionTitle(col: StackPanel, text: string, colW: number): void {
