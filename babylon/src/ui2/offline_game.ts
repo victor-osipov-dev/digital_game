@@ -22,7 +22,8 @@ import {
 } from '../core/settings';
 import { GameState, GsRow, MatchMode } from '../core/game_state';
 import { LEVEL_IMPOSSIBLE, TurnPlanner } from '../core/turn_planner';
-import { AchievementDef, DAILY_BOT_LEVEL, botCharacterFor, claimDailyReward, onGameEnd, addCoins, unlockAchievement } from '../core/meta';
+import { AchievementDef, DAILY_BOT_LEVEL, botCharacterFor, claimDailyReward, onGameEnd, addCoins, unlockAchievement, recordDailyStars } from '../core/meta';
+import { dailyModifierById, dailyStarsFor } from '../core/daily';
 import { TileFace } from '../core/tile';
 import { validateRow } from '../core/rules';
 import { tileById } from '../core/deck';
@@ -323,10 +324,14 @@ export class OfflineGame {
   private startedAt = 0;
   private matchTimer: ReturnType<typeof setInterval> | null = null;
   private matchLeft = 0;
+  private timeBonusMs = 0;
+  private lastMinute = false;
+  private modeFlashUntil = 0;
   private modePill: Container | null = null;
   private modeLab: TextBlock | null = null;
   private maxTurnTiles = 0;
   private usedJoker = false;
+  private dailyStars = 0;
   private rewardCoins = 0;
   private rewardUnlocked: AchievementDef[] = [];
   private rewardDoubled = false;
@@ -1057,6 +1062,11 @@ export class OfflineGame {
     this.rewardCoins = 0;
     this.rewardUnlocked = [];
     this.rewardDoubled = false;
+    this.timeBonusMs = 0;
+    this.lastMinute = false;
+    this.modeFlashUntil = 0;
+    this.dailyStars = 0;
+    state.scoreMultiplier = 1;
     this.stopMatchTimer();
     if (state.mode === 'timed') {
       this.matchLeft = OfflineGame.TIMED_SECONDS;
@@ -1116,7 +1126,10 @@ export class OfflineGame {
       this.stopMatchTimer();
       return;
     }
-    this.matchLeft = Math.max(0, OfflineGame.TIMED_SECONDS - Math.floor((Date.now() - this.startedAt) / 1000));
+    const total = OfflineGame.TIMED_SECONDS + Math.floor(this.timeBonusMs / 1000);
+    this.matchLeft = Math.max(0, total - Math.floor((Date.now() - this.startedAt) / 1000));
+    if (this.matchLeft <= 60) this.lastMinute = true;
+    this.state.scoreMultiplier = this.lastMinute ? 2 : 1;
     this.updateModePill();
     if (this.matchLeft <= 0) {
       this.stopMatchTimer();
@@ -1126,25 +1139,45 @@ export class OfflineGame {
     }
   }
 
+  /** Бонус времени за результативный ход (и отдельно за крупный ход). */
+  private addTimedBonus(seconds: number): void {
+    if (!this.running || this.matchMode !== 'timed' || seconds <= 0) return;
+    this.timeBonusMs += seconds * 1000;
+    this.modeFlashUntil = performance.now() + 1200;
+    const total = OfflineGame.TIMED_SECONDS + Math.floor(this.timeBonusMs / 1000);
+    this.matchLeft = Math.max(0, total - Math.floor((Date.now() - this.startedAt) / 1000));
+    this.updateModePill();
+  }
+
   private updateModePill(): void {
     if (!this.modePill || !this.modeLab) return;
+    let color = '#FFFFFF';
     if (this.matchMode === 'timed') {
       const m = Math.floor(this.matchLeft / 60);
       const sec = this.matchLeft % 60;
-      this.modeLab.text = t('Время %d:%s', m, sec < 10 ? `0${sec}` : String(sec));
+      const x2 = this.state?.scoreMultiplier === 2 || this.lastMinute;
+      this.modeLab.text = t('Время %d:%s', m, sec < 10 ? `0${sec}` : String(sec)) + (x2 ? ' · x2' : '');
       this.modePill.isVisible = true;
+      if (x2) color = SKIN.gold;
     } else if (this.matchMode === 'quick') {
-      this.modeLab.text = t('До %d очков', this.state?.target ?? 100);
+      const seat = this.localStatsHumanSeat >= 0 ? this.localStatsHumanSeat : 0;
+      const mult = this.state?.comboMultiplier(seat) ?? 1;
+      const label = mult > 1 ? ` · x${mult % 1 === 0 ? mult : mult.toFixed(1)}` : '';
+      this.modeLab.text = t('До %d очков', this.state?.target ?? 100) + label;
       this.modePill.isVisible = true;
+      if (mult > 1) color = SKIN.gold;
     } else if (this.matchMode === 'puzzle') {
       this.modeLab.text = t('Соло-раскладка');
       this.modePill.isVisible = true;
     } else if (this.dailyGame) {
-      this.modeLab.text = t('Челлендж дня');
+      const mod = dailyModifierById(this.state?.dailyModifier ?? '');
+      this.modeLab.text = t('День: %s', t(mod.short));
       this.modePill.isVisible = true;
     } else {
       this.modePill.isVisible = false;
     }
+    if (this.matchMode === 'timed' && performance.now() < this.modeFlashUntil) color = '#7CFF9A';
+    this.modeLab.color = color;
     if (this.modePill.isVisible) {
       // Плашка растягивается под текст: при крупном шрифте фиксированная
       // ширина обрезала начало подписи.
@@ -2693,6 +2726,26 @@ export class OfflineGame {
     const actionW = Math.max(120, Math.min(220, winW - 20));
     let extraH = 0;
     let extraChildren = 0;
+    if (this.dailyGame) {
+      const starsRow = new StackPanel('dailyStars');
+      starsRow.isVertical = false;
+      starsRow.spacing = 6;
+      starsRow.width = px(126);
+      starsRow.height = px(40);
+      starsRow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      for (let i = 0; i < 3; i += 1) {
+        const filled = i < this.dailyStars;
+        const star = mkLabel(filled ? '★' : '☆', {
+          fontSize: fs(30), color: filled ? SKIN.gold : '#FFFFFF2E',
+          width: px(38), height: px(40), align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
+        });
+        star.isHitTestVisible = false;
+        starsRow.addControl(star);
+      }
+      col.addControl(starsRow);
+      extraH += 40 + winSpacing;
+      extraChildren += 1;
+    }
     if (this.rewardCoins > 0) {
       const shownCoins = this.rewardDoubled ? this.rewardCoins * 2 : this.rewardCoins;
       const rewardLab = mkLabel(t('+%d монет', shownCoins), {
@@ -3201,6 +3254,10 @@ export class OfflineGame {
       if (handN > 0) chipText += ` · ${handN}`;
       if (this.matchMode !== 'classic' && !this.onlineMode) {
         chipText += ` · ${this.state!.scores[i] ?? 0}`;
+        if (this.matchMode === 'quick') {
+          const mult = this.state!.comboMultiplier(i);
+          if (mult > 1) chipText += ` · x${mult % 1 === 0 ? mult : mult.toFixed(1)}`;
+        }
       }
       if (i === this.drewSeat) chipText += t(' · взял');
       if (!this.state!.isConnectedPlayer(i) && !isBot) chipText += t(' · нет связи');
@@ -4061,12 +4118,19 @@ export class OfflineGame {
       void this.doCommitOnline();
       return;
     }
+    const placedN = this.state.turn_placed.length;
     const res = this.state.endTurn();
     this.hintTileIds.clear();
     if (res.win) {
       this.recordResult();
       this.showWin();
       return;
+    }
+    if (res.refilled) {
+      this.toast(t('Пустая рука: +%d и новая рука', res.bonus ?? 0));
+    }
+    if (this.matchMode === 'timed' && (res.gained ?? 0) > 0) {
+      this.addTimedBonus(2 + (placedN >= 5 ? 3 : 0));
     }
     this.checkPassOrBot();
   }
@@ -4100,6 +4164,14 @@ export class OfflineGame {
     }
     const won = this.state.winner === this.localStatsHumanSeat;
     recordLocalGameResult(won);
+    if (this.dailyGame) {
+      this.dailyStars = dailyStarsFor({
+        won,
+        usedHint: this.hintsUsed.size > 0,
+        maxTurnTiles: this.maxTurnTiles,
+      });
+      recordDailyStars(this.dailyStars);
+    }
     // Playgama 2.x: сообщение о завершении партии (level_completed/failed).
     platform.levelCompleted(won);
     const info = {

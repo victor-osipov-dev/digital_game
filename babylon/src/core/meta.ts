@@ -192,6 +192,24 @@ export function dailyRewardPreview(): number {
   return 60 + Math.min(5, streak - 1) * 20;
 }
 
+/** Лучший результат сегодняшнего испытания (0…3). */
+export function dailyStarsToday(): number {
+  const s = loadSettings();
+  return s.daily_stars_day === dayKey() ? s.daily_stars : 0;
+}
+
+/** Сохранить лучший результат дня; возвращает обновлённый рекорд. */
+export function recordDailyStars(stars: number): number {
+  const best = Math.max(0, Math.min(3, Math.round(stars)));
+  const s = loadSettings();
+  const today = dayKey();
+  if (s.daily_stars_day !== today || best > s.daily_stars) {
+    saveSettings({ daily_stars_day: today, daily_stars: best });
+    return best;
+  }
+  return s.daily_stars;
+}
+
 // ===== ежедневный вход (чек-ин) =====
 export const CHECKIN_DAYS = 7;
 

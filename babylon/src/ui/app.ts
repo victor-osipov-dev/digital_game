@@ -8,6 +8,7 @@ import { OnlineLobby } from '../ui2/online_lobby';
 import { loadSettings } from '../core/settings';
 import { GameState } from '../core/game_state';
 import { dailySeed, botCharacterFor, DAILY_BOT_LEVEL } from '../core/meta';
+import { dailyModifierForSeed } from '../core/daily';
 import type { MenuHost, OfflineHost, OnlineStats, ScreenName, StartMode } from '../ui2/ports';
 import { GameEnvelope, RoomLobbyView } from '../net/protocol';
 import { endInputSession, installGlobalTouchGuard, isInputSessionActive, onInputSessionEnd } from '../ui2/uiskin';
@@ -486,10 +487,19 @@ export class App implements MenuHost, OfflineHost {
     const count = daily ? 2 : S.player_count;
     const names: string[] = [];
     for (let i = 0; i < count; i += 1) names.push(S.player_names[i] ?? '');
-    const st = GameState.create(count, names, daily ? false : S.require_30, daily ? dailySeed() : undefined);
+    const seed = daily ? dailySeed() : undefined;
+    const dailyMod = daily ? dailyModifierForSeed(seed ?? 0) : null;
+    const st = GameState.create(
+      count,
+      names,
+      daily ? (dailyMod?.require30 ?? false) : S.require_30,
+      seed,
+      dailyMod ? { dealSize: dailyMod.dealSize, noJokers: dailyMod.noJokers } : {},
+    );
     st.local_seat = -1;
     st.mode = daily ? 'daily' : mode;
     st.target = 100;
+    if (dailyMod) st.dailyModifier = dailyMod.id;
     for (let i = 0; i < count; i += 1) {
       const isBot = daily ? i > 0 : (S.player_is_bot[i] ?? false);
       st.players[i].is_bot = isBot;

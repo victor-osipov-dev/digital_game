@@ -35,13 +35,14 @@ import {
   coins,
   dailyRewardPreview,
   dailyRewardedToday,
-  dailyStreak,
+  dailyStarsToday,
   isUnlocked,
   ownsItem,
   rankFor,
   refreshWeek,
   spendCoins,
 } from '../core/meta';
+import { dailyModifier } from '../core/daily';
 import { platform } from '../platform';
 import { tableMatTexture, themeById, tileTexture, TilePalette } from './skin_art';
 
@@ -1399,7 +1400,8 @@ export function openModesOverlay(
   const textW = Math.max(80, contentWidth - artSize - 34);
 
   const dailyDoneToday = dailyRewardedToday();
-  const dailyDays = dailyStreak();
+  const dailyMod = dailyModifier();
+  const dailyBest = dailyStarsToday();
   const modes: { mode: PlayMode; title: string; desc: string; accent: string; badge: string | null }[] = [
     {
       mode: 'classic', title: 'Обычный',
@@ -1423,14 +1425,16 @@ export function openModesOverlay(
     },
     {
       mode: 'daily',
-      title: 'Челлендж дня',
-      desc: dailyDoneToday
-        ? t('Один расклад для всех · серия: %d дн.', Math.max(1, dailyDays))
-        : t('Один расклад для всех, соперник — «Любитель». Награда раз в день.'),
+      title: 'Испытание дня',
+      desc: dailyBest > 0
+        ? t('%s · ★ %d/3', t(dailyMod.title), dailyBest)
+        : t('%s · 1–3 звезды за результат', t(dailyMod.title)),
       accent: '#FFB74D',
-      badge: dailyDoneToday
-        ? t('Сегодня пройдено')
-        : t('Награда +%d ●', dailyRewardPreview()),
+      badge: dailyBest > 0
+        ? t('★ %d/3', dailyBest)
+        : dailyDoneToday
+          ? t('Сегодня пройдено')
+          : t('Награда +%d ●', dailyRewardPreview()),
     },
   ];
   const cards = modes.map((m) => {

@@ -6,8 +6,10 @@ import {
   claimCheckin,
   clearItem,
   dailyRewardPreview,
+  dailyStarsToday,
   isUnlocked,
   rankFor,
+  recordDailyStars,
   syncAchievements,
   yesterdayKey,
 } from '../src/core/meta';
@@ -103,12 +105,22 @@ describe('shop equip toggling', () => {
 });
 
 describe('daily challenge reward', () => {
-  afterEach(() => saveSettings({ daily_last: '', daily_streak: 0 }));
+  afterEach(() => saveSettings({ daily_last: '', daily_streak: 0, daily_stars: 0, daily_stars_day: '' }));
 
   it('previews the next reward and grows with the streak', () => {
     expect(dailyRewardPreview()).toBe(60);
     saveSettings({ daily_last: yesterdayKey(), daily_streak: 2 });
     expect(dailyRewardPreview()).toBe(100);
+  });
+
+  it('keeps only the best star result of the day', () => {
+    expect(dailyStarsToday()).toBe(0);
+    expect(recordDailyStars(2)).toBe(2);
+    expect(dailyStarsToday()).toBe(2);
+    expect(recordDailyStars(1)).toBe(2);
+    expect(dailyStarsToday()).toBe(2);
+    expect(recordDailyStars(3)).toBe(3);
+    expect(dailyStarsToday()).toBe(3);
   });
 });
 

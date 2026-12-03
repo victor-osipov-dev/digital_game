@@ -7,7 +7,7 @@ const KEY = 'dg.settings';
 // Версия схемы настроек. v2: локальный дефолт — один человек против ботов,
 // а статистика разделена на локальную и сетевую (серверную).
 // v5: ежедневный вход и лучшая серия за ход.
-const SETTINGS_VERSION = 7;
+const SETTINGS_VERSION = 8;
 
 export type { LangCode };
 
@@ -67,6 +67,9 @@ export interface Settings {
   /** Ежедневный вход: дата последнего бонуса и серия дней. */
   checkin_last: string;
   checkin_streak: number;
+  /** Лучший результат испытания дня: дата и число звёзд (0…3). */
+  daily_stars: number;
+  daily_stars_day: string;
   settings_version: number;
 }
 
@@ -129,6 +132,8 @@ function defaults(): Settings {
     stat_best_run: 0,
     checkin_last: '',
     checkin_streak: 0,
+    daily_stars: 0,
+    daily_stars_day: '',
     settings_version: SETTINGS_VERSION,
   };
 }
@@ -215,6 +220,8 @@ export function loadSettings(): Settings {
     stat_best_run: Math.max(0, Number(parsed.stat_best_run ?? 0)),
     checkin_last: typeof parsed.checkin_last === 'string' ? parsed.checkin_last : '',
     checkin_streak: Math.max(0, Number(parsed.checkin_streak ?? 0)),
+    daily_stars: clampi(Number(parsed.daily_stars ?? 0), 0, 3),
+    daily_stars_day: typeof parsed.daily_stars_day === 'string' ? parsed.daily_stars_day : '',
     settings_version: SETTINGS_VERSION,
   };
   cache = s;

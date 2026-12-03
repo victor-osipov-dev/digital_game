@@ -5,6 +5,15 @@ import { sortTiles, TileFace, RED, BLUE, BLACK, ORANGE } from './tile';
 import type { GameView } from '../net/protocol';
 
 export const DEAL_SIZE = 14;
+export const QUICK_EMPTY_BONUS = 30;
+export const QUICK_COMBO_MAX = 2;
+
+export interface GameCreateOptions {
+  /** Сколько фишек раздавать в начале (испытание дня может менять). */
+  dealSize?: number;
+  /** Убрать джокеров из колоды до раздачи. */
+  noJokers?: boolean;
+}
 export const MAX_CHECKPOINTS = 3;
 
 export type MatchMode = 'classic' | 'quick' | 'timed' | 'daily' | 'puzzle';
@@ -87,6 +96,14 @@ export interface TurnResult {
   errors: { row: number; reason: string }[];
   win: boolean;
   tile?: TileFace | null;
+  /** Сколько очков принёс ход после множителей. */
+  gained?: number;
+  /** Бонус быстрой партии за пустую руку. */
+  bonus?: number;
+  /** Быстрая: рука пуста, но партия продолжилась с новой рукой. */
+  refilled?: boolean;
+  /** Множитель очков, сработавший в этом ходу. */
+  multiplier?: number;
 }
 
 const OK: TurnResult = { ok: true, reason: '', errors: [], win: false };
@@ -115,6 +132,14 @@ export class GameState {
   mode: MatchMode = 'classic';
   target = 100;
   scores: number[] = [];
+  /** Быстрая партия: серия результативных ходов каждого игрока. */
+  combo: number[] = [];
+  /** На время: множитель последней минуты (1 или 2). */
+  scoreMultiplier = 1;
+  /** Размер руки при раздаче (испытание дня может изменить). */
+  dealSize = DEAL_SIZE;
+  /** Идентификатор модификатора испытания дня (пусто в обычных режимах). */
+  dailyModifier = '';
   last_turn_tile_ids: number[] = [];
   checkpoints: { table: TableSnapshotEntry[]; hand: TileFace[]; turn_placed: TileFace[] }[] = [];
   private _snap_table: TableSnapshotEntry[] = [];
@@ -127,9 +152,17 @@ export class GameState {
   deck_count_override = -1;
   connected: boolean[] = [];
 
-  static create(numPlayers: number, names: string[], require30: boolean, seed?: number): GameState {
+  static create(
+    numPlayers: number,
+    names: string[],
+    require30: boolean,
+    seed?: number,
+    opts: GameCreateOptions = {},
+  ): GameState {
     const state = new GameState();
     if (typeof seed === 'number') state.deck = new Deck(seed);
+    state.dealSize = Math.max(1, Math.min(24, Math.round(opts.dealSize ?? DEAL_SIZE)));
+    if (opts.noJokers) state.deck.tiles = state.deck.tiles.filter((tile) => !tile.is_joker);
     state.require_30 = require30;
     for (let i = 0; i < numPlayers; i += 1) {
       const langName = t('Игрок %d', i + 1);
@@ -137,7 +170,7 @@ export class GameState {
       state.players.push(new GsPlayer(nm));
     }
     for (const p of state.players) {
-      for (let i = 0; i < DEAL_SIZE; i += 1) {
+      for (let i = 0; i < state.dealSize; i += 1) {
         const tl = state.deck.draw();
         if (tl === null) break;
         p.hand.push(tl);
@@ -145,6 +178,7 @@ export class GameState {
       sortTiles(p.hand);
     }
     state.scores = new Array(numPlayers).fill(0);
+    state.combo = new Array(numPlayers).fill(0);
     state.takeTurnSnapshot();
     return state;
   }
@@ -187,6 +221,7 @@ export class GameState {
     for (const r of s.table) maxId = Math.max(maxId, r.id);
     s.reserveRowIds(maxId);
     s.scores = new Array(view.players.length).fill(0);
+    s.combo = new Array(view.players.length).fill(0);
     s.takeTurnSnapshot();
     return s;
   }
@@ -443,6 +478,7 @@ export class GameState {
     if (!status.ok) return failResult(t('Сначала закончите перестановку на столе'));
     const tile = this.deck.draw();
     if (tile === null) return failResult(t('Колода пуста'));
+    this.combo[this.current] = 0;
     const me = this.players[this.handSeat()];
     me.hand.push(tile);
     sortTiles(me.hand);
@@ -455,6 +491,7 @@ export class GameState {
     if (this.turn_placed.length !== 0) return failResult(t('Воспользуйтесь кнопкой «Продолжить»'));
     const status = this.tableStatus();
     if (!status.ok) return failResult(t('Сначала закончите перестановку на столе'));
+    this.combo[this.current] = 0;
     this.advance();
     return { ...OK };
   }
@@ -492,7 +529,16 @@ export class GameState {
     this.first_turn = false;
     this.removeEmptyRows();
     // Очки за выложенные в этот ход фишки: джокер считается по месту в ряду.
-    const gained = this.turnPoints();
+    const base = this.turnPoints();
+    let multiplier = 1;
+    if (this.mode === 'quick') {
+      if (base > 0) this.combo[this.current] = (this.combo[this.current] ?? 0) + 1;
+      else this.combo[this.current] = 0;
+      multiplier = this.comboMultiplier(this.current);
+    } else if (this.mode === 'timed') {
+      multiplier = this.scoreMultiplier;
+    }
+    const gained = Math.round(base * multiplier);
     if (this.current >= 0 && this.current < this.scores.length) {
       this.scores[this.current] += gained;
     }
@@ -501,9 +547,25 @@ export class GameState {
       // для последней подсветки стола (last_turn_tile_ids).
       this.last_turn_tile_ids = this.turn_placed.map((tile) => tile.id);
       this.turn_placed = [];
+      if (this.mode === 'quick') {
+        // Быстрая: пустая рука — бонус и новая рука, а не мгновенная победа.
+        this.scores[this.current] += QUICK_EMPTY_BONUS;
+        const bonus = QUICK_EMPTY_BONUS;
+        if (this.scores[this.current] >= this.target) {
+          this.winner = this.current;
+          this.finished = true;
+          return { ok: true, reason: '', errors: [], win: true, gained, multiplier, bonus };
+        }
+        if (this.refillHand(this.current)) {
+          this.advance();
+          return { ok: true, reason: '', errors: [], win: false, gained, multiplier, bonus, refilled: true };
+        }
+        this.finishByScore();
+        return { ok: true, reason: '', errors: [], win: true, gained, multiplier, bonus };
+      }
       this.winner = this.handSeat();
       this.finished = true;
-      return { ok: true, reason: '', errors: [], win: true };
+      return { ok: true, reason: '', errors: [], win: true, gained, multiplier };
     }
     // Быстрая партия: первый, кто набрал целевые очки, побеждает.
     if (this.mode === 'quick' && this.scores[this.current] >= this.target) {
@@ -511,14 +573,40 @@ export class GameState {
       this.turn_placed = [];
       this.winner = this.current;
       this.finished = true;
-      return { ok: true, reason: '', errors: [], win: true };
+      return { ok: true, reason: '', errors: [], win: true, gained, multiplier };
     }
     this.advance();
-    return { ...OK };
+    return { ...OK, gained, multiplier };
+  }
+
+  /** Множитель комбо быстрой партии: x1, x1.5, x2. */
+  comboMultiplier(seat: number): number {
+    const streak = Math.max(1, this.combo[seat] ?? 1);
+    return Math.min(QUICK_COMBO_MAX, 1 + (streak - 1) * 0.5);
+  }
+
+  /** Новая рука после пустой руки в быстрой партии. */
+  private refillHand(seat: number): boolean {
+    const hand = this.players[seat]?.hand;
+    if (!hand) return false;
+    let any = false;
+    while (hand.length < this.dealSize) {
+      const tile = this.deck.draw();
+      if (tile === null) break;
+      hand.push(tile);
+      any = true;
+    }
+    sortTiles(hand);
+    return any;
   }
 
   /** Партия на время закончилась: побеждает игрок с наибольшими очками. */
   finishByTime(): number {
+    return this.finishByScore();
+  }
+
+  /** Конец по очкам (таймер или опустевшая колода в быстрой партии). */
+  finishByScore(): number {
     if (this.finished) return this.winner;
     this.finished = true;
     this.removeEmptyRows();
