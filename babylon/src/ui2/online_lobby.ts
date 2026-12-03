@@ -2,6 +2,7 @@ import {
   Button,
   Container,
   Control,
+  Image as GuiImage,
   InputText,
   Rectangle,
   ScrollViewer,
@@ -43,6 +44,7 @@ import {
   wrapTextToWidth,
 } from './uiskin';
 import { measureTextWidth } from './uiskin';
+import { menuBackdropTexture, menuIconTexture } from './skin_art';
 import { viewHeight, viewWidth } from './viewport';
 import { platform } from '../platform';
 import { showDomToast } from './dom_toast';
@@ -187,7 +189,6 @@ export class OnlineLobby {
   private avail = 480;
   private backBtnW = 96;
 
-  private titleLabel!: ReturnType<typeof mkLabel>;
   private statusLab!: ReturnType<typeof mkLabel>;
   private busyLab!: ReturnType<typeof mkLabel>;
 
@@ -279,12 +280,12 @@ export class OnlineLobby {
     // доступной ширины: иначе скролл вылезает за поля и обрезается слева.
     this.avail = Math.max(240, Math.min(vw - 28 - 6, 536));
 
-    const bg = new Rectangle('onlBg');
-    bg.background = '#12151C';
-    bg.thickness = 0;
+    const bg = new GuiImage('onlBg', menuBackdropTexture(vw, vh));
     bg.width = '100%';
     bg.height = '100%';
+    bg.stretch = GuiImage.STRETCH_FILL;
     bg.isHitTestVisible = false;
+    bg.isPointerBlocker = false;
     root.addControl(bg);
 
     // Всплывашки (OptionButton-списки) — верхний слой экрана, как в меню.
@@ -319,33 +320,77 @@ export class OnlineLobby {
     col.width = px(this.avail);
     scroll.addControl(col);
 
-    // --- шапка: компактная иконка «назад» слева, заголовок рядом с ней.
-    // Раньше кнопка «Назад» стояла справа и на узком экране наезжала на
-    // заголовок, из-за чего его приходилось сильно ужимать.
-    const head = hrow(10);
+    // --- шапка: назад, двухцветный заголовок и строка сервера.
+    const head = new Container('onlHead');
     head.width = '100%';
-    head.height = px(46);
+    head.height = px(82);
     col.addControl(head);
     this.backBtnW = 46;
-    const backBtn = greyButton('←', 46, fs(20), this.backBtnW);
-    backBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    const backBtn = mkButton('←', {
+      height: 46, width: this.backBtnW, fontSize: fs(20), corner: 12,
+      theme: { bg: '#12231A', hover: '#1C3526', press: '#0C1811', border: '#FFFFFF2A' },
+    });
+    backBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    backBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     backBtn.onPointerUpObservable.add(() => this.app.onLeaveOnline());
     head.addControl(backBtn);
-    this.titleLabel = mkLabel(t('Игра по сети'), {
-      fontSize: this.fitFontSize(),
-      noWrap: true,
-      color: WHITE90,
-      width: Math.max(120, this.avail - this.backBtnW - 10),
-      height: 46,
-      hAlign: 'left',
-      align: 'left',
-      vAlign: 'center',
-    });
-    head.addControl(this.titleLabel);
 
-    const st = mkNote();
-    this.statusLab = st.lab;
-    col.addControl(st.root);
+    const titleFont = this.fitFontSize();
+    const titleRow = hrow(6);
+    titleRow.width = px(Math.max(120, this.avail - this.backBtnW - 10));
+    titleRow.height = px(46);
+    titleRow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    titleRow.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    titleRow.left = px(this.backBtnW + 10);
+    head.addControl(titleRow);
+    const titlePlay = mkLabel(t('Игра'), {
+      fontSize: titleFont, color: '#FFFFFF', width: Math.ceil(measureTextWidth(t('Игра'), titleFont)) + 2,
+      height: 46, align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    titlePlay.fontWeight = 'bold';
+    titlePlay.isHitTestVisible = false;
+    titleRow.addControl(titlePlay);
+    const titleOnline = mkLabel(t('по сети'), {
+      fontSize: titleFont, color: GOLD,
+      width: Math.ceil(measureTextWidth(t('по сети'), titleFont)) + 2,
+      height: 46, align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    titleOnline.fontWeight = 'bold';
+    titleOnline.isHitTestVisible = false;
+    titleRow.addControl(titleOnline);
+
+    const statusRow = hrow(8);
+    statusRow.width = px(Math.max(120, this.avail - this.backBtnW - 10));
+    statusRow.height = px(24);
+    statusRow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    statusRow.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    statusRow.left = px(this.backBtnW + 10);
+    statusRow.top = px(50);
+    head.addControl(statusRow);
+
+    const serverIcon = new GuiImage('onlServerIcon', menuIconTexture('server', '#9FB8AA', 40));
+    serverIcon.width = px(18);
+    serverIcon.height = px(18);
+    serverIcon.stretch = GuiImage.STRETCH_FILL;
+    serverIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    serverIcon.isHitTestVisible = false;
+    statusRow.addControl(serverIcon);
+
+    this.statusLab = mkLabel('', {
+      fontSize: fs(14), color: NOTE, width: Math.max(80, this.avail - this.backBtnW - 10 - 18 - 8 - 16 - 8),
+      height: 24, align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    this.statusLab.isHitTestVisible = false;
+    statusRow.addControl(this.statusLab);
+
+    const signal = new GuiImage('onlSignal', menuIconTexture('stats', '#43D764', 40));
+    signal.width = px(16);
+    signal.height = px(16);
+    signal.stretch = GuiImage.STRETCH_FILL;
+    signal.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    signal.isHitTestVisible = false;
+    statusRow.addControl(signal);
+
     const bs = mkNote();
     this.busyLab = bs.lab;
     col.addControl(bs.root);
@@ -421,13 +466,164 @@ export class OnlineLobby {
   // =============================================================== страница входа
 
   private buildAuth(): StackPanel {
+    return platform.id === 'yandex' ? this.buildYandexAuth() : this.buildGuestAuth();
+  }
+
+  // Вход по имени: тёмная карточка на зелёном фоне, крупное поле и одна
+  // зелёная кнопка. Без лишних блоков — по мотивам референса.
+  private buildGuestAuth(): StackPanel {
     const page = new StackPanel('onlAuth');
     page.isVertical = true;
     page.spacing = 12;
     page.isVisible = false;
 
-    const isYandex = platform.id === 'yandex';
-    page.addControl(headerLabel(isYandex ? t('Онлайн через Яндекс ID') : t('Вход'), fs(19)));
+    const pad = 18;
+    const innerW = Math.max(160, this.avail - pad * 2);
+    const cardH = 236;
+    const card = softPanel({
+      bg: '#0B1912E6',
+      border: '#FFD54F55',
+      thickness: 1,
+      corner: 18,
+      height: cardH,
+    });
+    card.root.width = '100%';
+    page.addControl(card.root);
+
+    const people = new GuiImage('onlAuthPeople', menuIconTexture('people', '#FFFFFF', 48));
+    people.width = px(32);
+    people.height = px(32);
+    people.stretch = GuiImage.STRETCH_FILL;
+    people.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    people.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    people.left = px(pad);
+    people.top = px(16);
+    people.isHitTestVisible = false;
+    card.root.addControl(people);
+
+    const headTitle = mkLabel(t('Вход'), {
+      fontSize: fs(24), color: '#FFFFFF', width: Math.max(80, innerW - 44), height: 34,
+      align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    headTitle.fontWeight = 'bold';
+    headTitle.left = px(pad + 44);
+    headTitle.top = px(15);
+    headTitle.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    headTitle.isHitTestVisible = false;
+    card.root.addControl(headTitle);
+
+    const fieldTop = 62;
+    this.nickEdit = mkField(t('Имя в игре'), { width: innerW });
+    this.nickEdit.height = px(52);
+    this.nickEdit.background = '#101C15';
+    this.nickEdit.focusedBackground = '#16271D';
+    this.nickEdit.fontSize = fs(16);
+    this.nickEdit.thickness = 1;
+    this.nickEdit.placeholderColor = '#8FA69A';
+    this.nickEdit.margin = '40px';
+    this.nickEdit.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    this.nickEdit.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    this.nickEdit.left = px(pad);
+    this.nickEdit.top = px(fieldTop);
+    setInputMaxLength(this.nickEdit, MAX_NAME_LEN);
+    card.root.addControl(this.nickEdit);
+
+    const person = new GuiImage('onlAuthPerson', menuIconTexture('person', '#93A99C', 40));
+    person.width = px(20);
+    person.height = px(20);
+    person.stretch = GuiImage.STRETCH_FILL;
+    person.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    person.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    person.left = px(pad + 13);
+    person.top = px(fieldTop + 16);
+    person.isHitTestVisible = false;
+    person.isPointerBlocker = false;
+    card.root.addControl(person);
+
+    const clear = new Rectangle('onlAuthClear');
+    clear.width = px(26);
+    clear.height = px(26);
+    clear.cornerRadius = 13;
+    clear.thickness = 0;
+    clear.background = '#FFFFFF14';
+    clear.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+    clear.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    clear.left = px(-(pad + 10));
+    clear.top = px(fieldTop + 13);
+    clear.isPointerBlocker = true;
+    clear.hoverCursor = 'pointer';
+    clear.onPointerUpObservable.add(() => {
+      this.nickEdit.text = '';
+    });
+    card.root.addControl(clear);
+    const clearX = mkLabel('×', {
+      fontSize: fs(18), color: '#DCE8DF', width: px(26), height: px(26),
+      align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
+    });
+    clearX.isHitTestVisible = false;
+    clear.addControl(clearX);
+
+    const loginLabel = t('Войти');
+    const loginFont = fs(21);
+    this.loginBtn = mkButton(loginLabel, {
+      height: 58,
+      width: innerW,
+      fontSize: loginFont,
+      corner: 14,
+      theme: {
+        bg: '#2FA84E', hover: '#39BE5C', press: '#21833C', border: '#7CE68E',
+      },
+      onClick: () => void this.doGuestLogin(),
+    });
+    this.loginBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    this.loginBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    this.loginBtn.top = px(126);
+    this.loginBtn.textBlock!.fontWeight = 'bold';
+    const loginTextW = measureTextWidth(loginLabel, loginFont);
+    const enter = new GuiImage('onlAuthEnter', menuIconTexture('enter', '#FFFFFF', 48));
+    enter.width = px(24);
+    enter.height = px(24);
+    enter.stretch = GuiImage.STRETCH_FILL;
+    enter.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    enter.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    enter.left = px(-(loginTextW / 2 + 20));
+    enter.isHitTestVisible = false;
+    enter.isPointerBlocker = false;
+    this.loginBtn.addControl(enter);
+    card.root.addControl(this.loginBtn);
+
+    this.authNoteLab = mkLabel('', {
+      fontSize: fs(13), color: NOTE, width: innerW, height: 22,
+      align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
+    });
+    this.authNoteLab.left = px(pad);
+    this.authNoteLab.top = px(196);
+    this.authNoteLab.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    this.authNoteLab.isVisible = false;
+    this.authNoteLab.isHitTestVisible = false;
+    card.root.addControl(this.authNoteLab);
+
+    // На обычных площадках Яндекс-ветка выключена, но её поля должны
+    // существовать: updateButtons() обращается к ним без проверки платформы.
+    this.yaInfoLab = mkLabel('', { fontSize: 12, width: 10, height: 10 });
+    this.yaInfoLab.isVisible = false;
+    this.yaLoginBtn = accentButton(t('Войти через Яндекс'), BUTTON_STYLE.online, ROUND_H, fs(16));
+    this.yaLoginBtn.isVisible = false;
+    this.yaGuestBtn = greyButton(t('Продолжить гостем'), ROUND_H, fs(16));
+    this.yaGuestBtn.isVisible = false;
+
+    return page;
+  }
+
+  // Яндекс-версия сохраняет прежнюю логику: сначала вход через Яндекс ID,
+  // затем при желании гостевая форма с именем.
+  private buildYandexAuth(): StackPanel {
+    const page = new StackPanel('onlAuth');
+    page.isVertical = true;
+    page.spacing = 12;
+    page.isVisible = false;
+
+    page.addControl(headerLabel(t('Онлайн через Яндекс ID'), fs(19)));
 
     const benefit = t('Вход через Яндекс привязывает сетевые результаты к профилю, использует имя из Яндекса и открывает таблицу Яндекс Игр. Гостевой режим тоже позволяет играть по сети, но гостевой прогресс может не восстановиться при смене устройства или профиля.');
     const benefitW = Math.max(160, this.avail - 24);
@@ -437,32 +633,37 @@ export class OnlineLobby {
       height: estimateWrappedTextHeight(benefitText, benefitW, fs(14)) + 8,
       noWrap: false, align: 'center', vAlign: 'center',
     });
-    this.yaInfoLab.isVisible = isYandex;
     page.addControl(this.yaInfoLab);
 
     this.yaLoginBtn = accentButton(t('Войти через Яндекс'), BUTTON_STYLE.online, ROUND_H, fs(16));
-    this.yaLoginBtn.isVisible = isYandex;
     this.yaLoginBtn.onPointerUpObservable.add(() => void this.signInWithYandex(true));
     page.addControl(this.yaLoginBtn);
 
     this.yaGuestBtn = greyButton(t('Продолжить гостем'), ROUND_H, fs(16));
-    this.yaGuestBtn.isVisible = isYandex;
     this.yaGuestBtn.onPointerUpObservable.add(() => this.showGuestForm());
     page.addControl(this.yaGuestBtn);
 
-    this.nickEdit = mkField(t('имя в игре'));
-    this.nickEdit.isVisible = !isYandex;
+    this.nickEdit = mkField(t('Имя в игре'));
+    this.nickEdit.isVisible = false;
+    this.nickEdit.height = px(52);
+    this.nickEdit.background = '#101C15';
+    this.nickEdit.focusedBackground = '#16271D';
+    this.nickEdit.placeholderColor = '#8FA69A';
     setInputMaxLength(this.nickEdit, MAX_NAME_LEN);
     page.addControl(this.nickEdit);
 
-    this.loginBtn = accentButton(t('Войти'), BUTTON_STYLE.online, ROUND_H, fs(17));
-    this.loginBtn.isVisible = !isYandex;
-    this.loginBtn.onPointerUpObservable.add(() => void this.doGuestLogin());
+    this.loginBtn = mkButton(t('Войти'), {
+      height: 56, fontSize: fs(20), corner: 14,
+      theme: { bg: '#2FA84E', hover: '#39BE5C', press: '#21833C', border: '#7CE68E' },
+      onClick: () => void this.doGuestLogin(),
+    });
+    this.loginBtn.width = '100%';
+    this.loginBtn.isVisible = false;
     page.addControl(this.loginBtn);
 
-    const an = mkNote();
-    this.authNoteLab = an.lab;
-    page.addControl(an.root);
+    this.authNoteLab = mkNote().lab;
+    this.authNoteLab.isVisible = false;
+    page.addControl(this.authNoteLab);
     return page;
   }
 
@@ -780,6 +981,11 @@ export class OnlineLobby {
       text = `${server}${t(' · %s', api.user.nick)}`;
     }
     setNote(this.statusLab, text, warn);
+    // Строка статуса стоит вплотную к иконке сигнала: ширина по тексту,
+    // иначе значок уезжал к правому краю широкой колонки.
+    const statusFont = fs(14);
+    const statusMaxW = Math.max(80, this.avail - this.backBtnW - 10 - 18 - 8 - 16 - 8);
+    this.statusLab.width = px(Math.min(statusMaxW, Math.ceil(measureTextWidth(text, statusFont)) + 4));
   }
 
   private setBusy(text: string): void {

@@ -914,7 +914,8 @@ export function menuBackdropTexture(w: number, h: number): string {
 
 export type MenuIconName =
   | 'coin' | 'plus' | 'trophy' | 'cart' | 'stats' | 'gear'
-  | 'people' | 'check' | 'gift' | 'shuffle';
+  | 'people' | 'check' | 'gift' | 'shuffle'
+  | 'server' | 'person' | 'enter';
 
 // Иконки меню рисуются на прозрачном фоне: масштабируются без мыла и
 // не требуют отдельной папки ассетов.
@@ -1040,6 +1041,54 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     ctx.fill();
     ctx.beginPath();
     ctx.ellipse(S * 0.66, S * 0.67, S * 0.18, S * 0.15, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  } else if (name === 'server') {
+    ctx.fillStyle = color;
+    for (let i = 0; i < 3; i += 1) {
+      const y = S * 0.16 + i * S * 0.25;
+      ctx.beginPath();
+      roundRect(ctx, S * 0.16, y, S * 0.68, S * 0.18, S * 0.04);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 3; i += 1) {
+      ctx.beginPath();
+      ctx.arc(S * 0.27, S * 0.25 + i * S * 0.25, S * 0.032, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      roundRect(ctx, S * 0.36, S * 0.228 + i * S * 0.25, S * 0.32, S * 0.045, S * 0.02);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (name === 'person') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.33, S * 0.17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(S * 0.5, S * 0.82, S * 0.32, S * 0.27, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  } else if (name === 'enter') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.075;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.18, S * 0.28);
+    ctx.lineTo(S * 0.18, S * 0.16);
+    ctx.lineTo(S * 0.74, S * 0.16);
+    ctx.lineTo(S * 0.74, S * 0.84);
+    ctx.lineTo(S * 0.18, S * 0.84);
+    ctx.lineTo(S * 0.18, S * 0.72);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.16, S * 0.5);
+    ctx.lineTo(S * 0.68, S * 0.5);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.72, S * 0.5);
+    ctx.lineTo(S * 0.56, S * 0.39);
+    ctx.lineTo(S * 0.56, S * 0.61);
+    ctx.closePath();
     ctx.fill();
   } else if (name === 'check') {
     ctx.beginPath();

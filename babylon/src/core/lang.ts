@@ -241,6 +241,8 @@ const EN: Record<string, string> = {
 
   // онлайн-лобби (порт online_lobby.gd)
   'ИГРА ПО СЕТИ': 'PLAY ONLINE',
+  'Игра': 'Play',
+  'по сети': 'online',
   'Назад': 'Back',
   'Сервер: %s': 'Server: %s',
   'Нет связи с сервером': 'No connection to the server',
@@ -251,6 +253,7 @@ const EN: Record<string, string> = {
   'логин': 'login',
   'пароль': 'password',
   'имя в игре': 'in-game name',
+  'Имя в игре': 'In-game name',
   'Если аккаунта нет': 'If you have no account',
   'Заполните логин и пароль': 'Fill in login and password',
   'Заполните логин, пароль и имя': 'Fill in login, password and name',
