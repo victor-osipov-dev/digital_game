@@ -915,7 +915,9 @@ export function menuBackdropTexture(w: number, h: number): string {
 export type MenuIconName =
   | 'coin' | 'plus' | 'trophy' | 'cart' | 'stats' | 'gear'
   | 'people' | 'check' | 'gift' | 'shuffle'
-  | 'server' | 'person' | 'enter';
+  | 'server' | 'person' | 'enter'
+  | 'close' | 'clock' | 'robot' | 'note' | 'text' | 'cards'
+  | 'play' | 'left' | 'right';
 
 // Иконки меню рисуются на прозрачном фоне: масштабируются без мыла и
 // не требуют отдельной папки ассетов.
@@ -1144,6 +1146,115 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     };
     arrow(S * 0.86, S * 0.32, 1);
     arrow(S * 0.86, S * 0.72, 1);
+  } else if (name === 'close') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.10;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.28, S * 0.28);
+    ctx.lineTo(S * 0.72, S * 0.72);
+    ctx.moveTo(S * 0.72, S * 0.28);
+    ctx.lineTo(S * 0.28, S * 0.72);
+    ctx.stroke();
+  } else if (name === 'clock') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.075;
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.5, S * 0.36, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.5, S * 0.29);
+    ctx.lineTo(S * 0.5, S * 0.52);
+    ctx.lineTo(S * 0.66, S * 0.62);
+    ctx.stroke();
+  } else if (name === 'robot') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    roundRect(ctx, S * 0.26, S * 0.32, S * 0.48, S * 0.40, S * 0.11);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.06;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.5, S * 0.2);
+    ctx.lineTo(S * 0.5, S * 0.31);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(S * 0.5, S * 0.18, S * 0.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#102018';
+    ctx.beginPath();
+    ctx.arc(S * 0.4, S * 0.49, S * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(S * 0.6, S * 0.49, S * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (name === 'note') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(S * 0.34, S * 0.72, S * 0.13, S * 0.09, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(S * 0.44, S * 0.28, S * 0.07, S * 0.44);
+    ctx.beginPath();
+    ctx.moveTo(S * 0.51, S * 0.28);
+    ctx.quadraticCurveTo(S * 0.68, S * 0.34, S * 0.64, S * 0.48);
+    ctx.quadraticCurveTo(S * 0.60, S * 0.38, S * 0.51, S * 0.38);
+    ctx.closePath();
+    ctx.fill();
+  } else if (name === 'text') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    roundRect(ctx, S * 0.22, S * 0.16, S * 0.56, S * 0.68, S * 0.07);
+    ctx.fill();
+    ctx.fillStyle = '#1A261F';
+    for (let i = 0; i < 4; i += 1) {
+      ctx.beginPath();
+      roundRect(ctx, S * 0.31, S * 0.30 + i * S * 0.11, S * 0.38 - (i === 3 ? S * 0.16 : 0), S * 0.045, S * 0.02);
+      ctx.fill();
+    }
+  } else if (name === 'cards') {
+    ctx.save();
+    ctx.translate(S * 0.5, S * 0.5);
+    ctx.rotate(-0.22);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    roundRect(ctx, -S * 0.30, -S * 0.34, S * 0.32, S * 0.66, S * 0.06);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(S * 0.54, S * 0.5);
+    ctx.rotate(0.14);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    roundRect(ctx, -S * 0.16, -S * 0.36, S * 0.36, S * 0.70, S * 0.06);
+    ctx.fill();
+    ctx.fillStyle = '#1A261F';
+    ctx.beginPath();
+    ctx.arc(S * 0.02, S * 0.0, S * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else if (name === 'play') {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.34, S * 0.22);
+    ctx.lineTo(S * 0.34, S * 0.78);
+    ctx.lineTo(S * 0.78, S * 0.5);
+    ctx.closePath();
+    ctx.fill();
+  } else if (name === 'left') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.11;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.62, S * 0.26);
+    ctx.lineTo(S * 0.38, S * 0.5);
+    ctx.lineTo(S * 0.62, S * 0.74);
+    ctx.stroke();
+  } else if (name === 'right') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = S * 0.11;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.38, S * 0.26);
+    ctx.lineTo(S * 0.62, S * 0.5);
+    ctx.lineTo(S * 0.38, S * 0.74);
+    ctx.stroke();
   }
 
   const url = c.toDataURL('image/png');
