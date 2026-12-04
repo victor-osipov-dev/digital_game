@@ -63,8 +63,12 @@ const NOTE = 'rgba(255,255,255,0.7)';
 const WARN = '#FF8A80';
 const WHITE90 = 'rgba(255,255,255,0.9)';
 const WHITE85 = 'rgba(255,255,255,0.85)';
-const GREY_THEME: ButtonTheme = { bg: '#31363F', hover: '#3A404A', press: '#262B33' };
-const TAB_ACTIVE: ButtonTheme = { bg: '#37578C', hover: '#3B5D96', press: '#2C456E' };
+const GREY_THEME: ButtonTheme = {
+  bg: '#102B1C', hover: '#173A27', press: '#0A2014', border: '#2E6B45',
+};
+const TAB_ACTIVE: ButtonTheme = {
+  bg: '#1D5634', hover: '#256A41', press: '#154329', border: '#4C9A68',
+};
 
 const ROOMS_PAGE_SIZE = 5;
 const ROUND_H = 48;
@@ -399,14 +403,14 @@ export class OnlineLobby {
     // задевать заголовок при крупном тексте.
     if (this.avail >= 430) {
       const pad = new GuiImage('onlGamepad', menuIconTexture('gamepad', '#6FE08A', 64));
-      pad.width = px(62);
-      pad.height = px(62);
+      pad.width = px(56);
+      pad.height = px(56);
       pad.stretch = GuiImage.STRETCH_FILL;
       pad.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
       pad.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-      pad.top = px(-2);
-      pad.left = px(-2);
-      pad.alpha = 0.16;
+      pad.top = px(4);
+      pad.left = px(-14);
+      pad.alpha = 0.14;
       pad.isHitTestVisible = false;
       pad.isPointerBlocker = false;
       head.addControl(pad);

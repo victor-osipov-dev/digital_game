@@ -1318,34 +1318,36 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     ctx.stroke();
   } else if (name === 'gamepad') {
     // Корпус геймпада: белая заливка, а крестовина и кнопки вырезаны.
+    // Держим фигуру с запасом от краёв текстуры, иначе на маленьком
+    // размере рукоятки выглядят обрезанными.
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(S * 0.20, S * 0.46);
-    ctx.quadraticCurveTo(S * 0.06, S * 0.48, S * 0.08, S * 0.70);
-    ctx.quadraticCurveTo(S * 0.10, S * 0.83, S * 0.23, S * 0.77);
-    ctx.lineTo(S * 0.37, S * 0.65);
-    ctx.lineTo(S * 0.63, S * 0.65);
-    ctx.lineTo(S * 0.77, S * 0.77);
-    ctx.quadraticCurveTo(S * 0.90, S * 0.83, S * 0.92, S * 0.70);
-    ctx.quadraticCurveTo(S * 0.94, S * 0.48, S * 0.80, S * 0.46);
-    ctx.lineTo(S * 0.65, S * 0.35);
-    ctx.lineTo(S * 0.35, S * 0.35);
+    ctx.moveTo(S * 0.26, S * 0.47);
+    ctx.quadraticCurveTo(S * 0.13, S * 0.48, S * 0.14, S * 0.68);
+    ctx.quadraticCurveTo(S * 0.15, S * 0.79, S * 0.27, S * 0.74);
+    ctx.lineTo(S * 0.39, S * 0.64);
+    ctx.lineTo(S * 0.61, S * 0.64);
+    ctx.lineTo(S * 0.73, S * 0.74);
+    ctx.quadraticCurveTo(S * 0.85, S * 0.79, S * 0.86, S * 0.68);
+    ctx.quadraticCurveTo(S * 0.87, S * 0.48, S * 0.74, S * 0.47);
+    ctx.lineTo(S * 0.62, S * 0.38);
+    ctx.lineTo(S * 0.38, S * 0.38);
     ctx.closePath();
     ctx.fill();
     ctx.globalCompositeOperation = 'destination-out';
     ctx.strokeStyle = '#000';
-    ctx.lineWidth = S * 0.055;
+    ctx.lineWidth = S * 0.05;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(S * 0.30, S * 0.45);
-    ctx.lineTo(S * 0.30, S * 0.59);
-    ctx.moveTo(S * 0.23, S * 0.52);
+    ctx.moveTo(S * 0.31, S * 0.46);
+    ctx.lineTo(S * 0.31, S * 0.58);
+    ctx.moveTo(S * 0.25, S * 0.52);
     ctx.lineTo(S * 0.37, S * 0.52);
     ctx.stroke();
     ctx.fillStyle = '#000';
     ctx.beginPath();
-    ctx.arc(S * 0.66, S * 0.49, S * 0.028, 0, Math.PI * 2);
-    ctx.arc(S * 0.73, S * 0.55, S * 0.028, 0, Math.PI * 2);
+    ctx.arc(S * 0.65, S * 0.50, S * 0.026, 0, Math.PI * 2);
+    ctx.arc(S * 0.72, S * 0.55, S * 0.026, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
   }
