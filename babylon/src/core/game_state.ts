@@ -140,6 +140,8 @@ export class GameState {
   dealSize = DEAL_SIZE;
   /** Идентификатор модификатора испытания дня (пусто в обычных режимах). */
   dailyModifier = '';
+  /** Эталонное решение соло-раскладки (для проверки решимости и подсказок). */
+  puzzle_solution: { color: number; value: number }[][] = [];
   last_turn_tile_ids: number[] = [];
   checkpoints: { table: TableSnapshotEntry[]; hand: TileFace[]; turn_placed: TileFace[] }[] = [];
   private _snap_table: TableSnapshotEntry[] = [];
@@ -239,48 +241,173 @@ export class GameState {
    * в готовый ряд, а из руки нельзя собрать отдельный ряд — стол приходится
    * разбирать целиком по цветам, числам и наборам.
    */
-  static createPuzzle(): GameState {
+  static createPuzzle(seed?: number): GameState {
     const s = new GameState();
     s.mode = 'puzzle';
     s.require_30 = false;
     s.first_turn = false;
     s.players.push(new GsPlayer(t('Вы')));
     s.deck.tiles = [];
+
+    const rnd = typeof seed === 'number' ? seededRandom(seed) : Math.random;
     const source = new Deck();
-    // Одна и та же фишка не должна попасть на стол и в руку одновременно.
-    const stock = new Map<string, TileFace>();
-    const need = (color: number, value: number): TileFace => {
-      const key = `${color}:${value}`;
-      const existing = stock.get(key);
-      if (existing) return existing;
-      const index = source.tiles.findIndex(
-        (tile) => tile.color === color && tile.value === value && !tile.is_joker,
-      );
-      const tile = source.tiles.splice(index, 1)[0];
-      stock.set(key, tile);
-      return tile;
+    const pool = new Map<string, TileFace>();
+    for (const tile of source.tiles) {
+      if (!tile.is_joker) pool.set(`${tile.color}:${tile.value}`, tile);
+    }
+    const colors = [RED, BLUE, BLACK, ORANGE];
+    const keyOf = (color: number, value: number): string => `${color}:${value}`;
+    const used = new Set<string>();
+
+    const takeRun = (len: number): TileFace[] | null => {
+      const pick = (color: number, start: number): TileFace[] | null => {
+        const faces: TileFace[] = [];
+        for (let value = start; value < start + len; value += 1) {
+          const key = keyOf(color, value);
+          const tile = pool.get(key);
+          if (!tile || used.has(key)) return null;
+          faces.push(tile);
+        }
+        return faces;
+      };
+      const commit = (faces: TileFace[]): TileFace[] => {
+        for (const tile of faces) used.add(keyOf(tile.color, tile.value));
+        return faces;
+      };
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        const color = colors[Math.floor(rnd() * colors.length)];
+        const start = 1 + Math.floor(rnd() * (13 - len + 1));
+        const faces = pick(color, start);
+        if (faces) return commit(faces);
+      }
+      for (const color of colors) {
+        for (let start = 1; start <= 13 - len + 1; start += 1) {
+          const faces = pick(color, start);
+          if (faces) return commit(faces);
+        }
+      }
+      return null;
     };
-    const layout: [number, number][][] = [
-      // красная серия + оранжевая серия
-      [[RED, 3], [RED, 4], [ORANGE, 5], [ORANGE, 6]],
-      // хвост красной серии + две девятки набора
-      [[RED, 5], [RED, 6], [BLACK, 9], [BLUE, 9]],
-      // синяя серия + начало чёрной
-      [[BLUE, 10], [BLUE, 11], [BLACK, 1]],
-      // продолжение синей + чёрная серия
-      [[BLUE, 12], [BLACK, 2], [BLACK, 3]],
+
+    const takeSet = (len: number): TileFace[] | null => {
+      const pick = (value: number): TileFace[] | null => {
+        const available = colors.filter((color) => {
+          const key = keyOf(color, value);
+          return pool.has(key) && !used.has(key);
+        });
+        if (available.length < len) return null;
+        shuffle(available, rnd);
+        return available.slice(0, len).map((color) => pool.get(keyOf(color, value))!);
+      };
+      const commit = (faces: TileFace[]): TileFace[] => {
+        for (const tile of faces) used.add(keyOf(tile.color, tile.value));
+        return faces;
+      };
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const faces = pick(1 + Math.floor(rnd() * 13));
+        if (faces) return commit(faces);
+      }
+      for (let value = 1; value <= 13; value += 1) {
+        const faces = pick(value);
+        if (faces) return commit(faces);
+      }
+      return null;
+    };
+
+    // Сложнее прежней раскладки: шесть готовых групп и 7 фишек в руке.
+    // Типы групп чередуются, поэтому решение — не только серии.
+    const plan: { kind: 'run' | 'set'; len: number }[] = [
+      { kind: 'run', len: 5 },
+      { kind: 'run', len: 4 },
+      { kind: 'set', len: 4 },
+      { kind: 'run', len: 6 },
+      { kind: 'set', len: 3 },
+      { kind: 'run', len: 4 },
     ];
-    const handPairs: [number, number][] = [
-      [RED, 7], [BLUE, 13], [BLACK, 4], [RED, 9], [ORANGE, 7],
-    ];
-    s.table = layout.map((pairs) => {
-      const row = new GsRow(s._next_row_id);
-      s._next_row_id += 1;
-      row.tiles = pairs.map(([color, value]) => need(color, value));
-      return row;
-    });
-    s.players[0].hand = handPairs.map(([color, value]) => need(color, value));
-    sortTiles(s.players[0].hand);
+    let groups: TileFace[][] = [];
+    for (let attempt = 0; attempt < 24 && groups.length === 0; attempt += 1) {
+      used.clear();
+      const out: TileFace[][] = [];
+      for (const step of plan) {
+        const group = step.kind === 'run' ? takeRun(step.len) : takeSet(step.len);
+        if (!group) {
+          out.length = 0;
+          break;
+        }
+        out.push(group);
+      }
+      if (out.length === plan.length) groups = out;
+    }
+    if (groups.length === 0) {
+      // Крайний случай: набираем более короткие группы, пока хватает фишек.
+      used.clear();
+      for (const step of [4, 4, 4, 4, 3, 3]) {
+        const group = groups.length % 2 === 0 ? takeRun(step) : takeSet(step);
+        if (!group) break;
+        groups.push(group);
+      }
+    }
+
+    const allTiles = groups.flat();
+    const handCount = 7;
+    const tableRows = 5;
+    const minRow = 3;
+
+    const hasHandTriple = (hand: TileFace[]): boolean => {
+      for (let i = 0; i < hand.length; i += 1) {
+        for (let j = i + 1; j < hand.length; j += 1) {
+          for (let k = j + 1; k < hand.length; k += 1) {
+            if (validateRow([hand[i], hand[j], hand[k]]).ok) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    let layout: { hand: TileFace[]; rows: TileFace[][] } | null = null;
+    let lastLayout: { hand: TileFace[]; rows: TileFace[][] } | null = null;
+    const attempts = allTiles.length >= handCount + tableRows * minRow ? 240 : 1;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      const shuffled = [...allTiles];
+      shuffle(shuffled, rnd);
+      const hand = shuffled.slice(0, handCount);
+      const rest = shuffled.slice(handCount);
+      if (rest.length < tableRows * minRow) break;
+      const sizes = new Array(tableRows).fill(minRow);
+      let extra = rest.length - tableRows * minRow;
+      while (extra > 0) {
+        sizes[Math.floor(rnd() * tableRows)] += 1;
+        extra -= 1;
+      }
+      shuffle(sizes, rnd);
+      const rows: TileFace[][] = [];
+      let at = 0;
+      for (const size of sizes) {
+        rows.push(rest.slice(at, at + size));
+        at += size;
+      }
+      lastLayout = { hand, rows };
+      if (rows.some((row) => validateRow(row).ok)) continue;
+      if (hasHandTriple(hand)) continue;
+      layout = lastLayout;
+      break;
+    }
+    layout = layout ?? lastLayout;
+
+    if (layout) {
+      s.table = layout.rows.map((tiles) => {
+        const row = new GsRow(s._next_row_id);
+        s._next_row_id += 1;
+        row.tiles = tiles;
+        return row;
+      });
+      s.players[0].hand = [...layout.hand];
+      sortTiles(s.players[0].hand);
+    }
+    s.puzzle_solution = groups.map((group) => group.map((tile) => ({
+      color: tile.color,
+      value: tile.value,
+    })));
     s.scores = [0];
     s.takeTurnSnapshot();
     return s;

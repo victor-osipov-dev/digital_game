@@ -528,8 +528,20 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
       if (n === 4) cols = gridW >= 4 * 86 + gap * 3 ? 4 : 2;
       else if (n === 6) cols = 3;
     }
+    const segWFor = (c: number): number => (
+      inline ? inlineW : Math.floor((gridW - gap * (c - 1)) / c)
+    );
+    let segW = segWFor(cols);
+    // Если самое длинное значение не влезает даже обычным кеглем, на
+    // широкой сетке переходим с четырёх колонок на две: «Невозможный»
+    // получает полноценный размер вместо мелкого текста.
+    const segBase = fsCapped(12, 1);
+    const longestSeg = Math.max(...values.map((v) => measureTextWidth(v, segBase, true)));
+    if (!inline && cols === 4 && longestSeg > segW - 16) {
+      cols = 2;
+      segW = segWFor(cols);
+    }
     const rows = Math.ceil(n / cols);
-    const segW = inline ? inlineW : Math.floor((gridW - gap * (cols - 1)) / cols);
     const gridH = rows * 38 + (rows - 1) * gap;
     const rowH = inline ? 50 : 40 + gridH + 2;
     const row = new Container(`setupOption${icon}`);
@@ -582,10 +594,13 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
 
     for (let i = 0; i < n; i += 1) {
       const active = i === current;
+      // Активная кнопка рисуется жирной: подбираем кегль по жирному
+      // начертанию, иначе «Невозможный» вылезает за края и обрезается.
+      const segFont = fitTextFontSize(values[i], segW - 16, segBase, 9, true);
       const btn = mkButton(values[i], {
         height: 38,
         width: segW,
-        fontSize: fsCapped(12, 1),
+        fontSize: segFont,
         corner: 10,
         theme: active
           ? { bg: SETUP.gold, hover: '#FFDF70', press: '#E0B52F', border: '#FFE7A3' }
@@ -595,6 +610,8 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
           reopen();
         },
       });
+      btn.fontSize = segFont;
+      btn.textBlock!.fontSize = segFont;
       if (active) {
         btn.textBlock!.color = SETUP.goldText;
         btn.textBlock!.fontWeight = 'bold';

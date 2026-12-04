@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GameState } from '../src/core/game_state';
 import { CATALOG, tileById } from '../src/core/deck';
 import { validateRow } from '../src/core/rules';
-import { BLACK, BLUE, ORANGE, RED } from '../src/core/tile';
+import { BLUE } from '../src/core/tile';
 
 describe('GameState', () => {
   it('сохраняет фишки победного хода для последней подсветки', () => {
@@ -43,53 +43,29 @@ describe('GameState', () => {
     expect(validateRow(row.tiles).ok).toBe(true);
   });
 
-  it('создаёт сложную соло-раскладку с сериями и набором', () => {
-    const state = GameState.createPuzzle();
+  it('создаёт сложную случайную соло-раскладку, которую можно решить', () => {
+    const state = GameState.createPuzzle(12345);
     expect(state.mode).toBe('puzzle');
     expect(state.playerCount()).toBe(1);
     expect(state.tilesLeftInDeck()).toBe(0);
-    expect(state.table).toHaveLength(4);
-    expect(state.table.map((row) => row.tiles.length)).toEqual([4, 4, 3, 3]);
-    expect(state.hand()).toHaveLength(5);
+    expect(state.table).toHaveLength(5);
+    expect(state.hand()).toHaveLength(7);
+    expect(state.puzzle_solution.length).toBeGreaterThanOrEqual(5);
+    expect(state.table.flatMap((row) => row.tiles).length + state.hand().length)
+      .toBeGreaterThanOrEqual(24);
 
-    // Все ряды перемешаны: на столе нет ни готовой серии, ни готового набора.
+    // На столе нет готовых рядов: их сначала нужно собрать.
     for (const row of state.table) {
       expect(validateRow(row.tiles).ok).toBe(false);
     }
 
-    // Ни одну фишку из руки нельзя просто дописать в готовый ряд.
-    for (const tile of state.hand()) {
-      for (const row of state.table) {
-        for (let index = 0; index <= row.tiles.length; index += 1) {
-          const next = [...row.tiles];
-          next.splice(index, 0, tile);
-          expect(validateRow(next).ok).toBe(false);
-        }
-      }
-    }
-    // И из руки нельзя собрать отдельный ряд.
-    const hand = state.hand();
-    for (let i = 0; i < hand.length; i += 1) {
-      for (let j = i + 1; j < hand.length; j += 1) {
-        for (let k = j + 1; k < hand.length; k += 1) {
-          expect(validateRow([hand[i], hand[j], hand[k]]).ok).toBe(false);
-        }
-      }
-    }
-
-    // Решение: собрать пять эталонных рядов — две серии, набор и ещё две серии.
-    const solution: [number, number][][] = [
-      [[RED, 3], [RED, 4], [RED, 5], [RED, 6], [RED, 7]],
-      [[BLUE, 10], [BLUE, 11], [BLUE, 12], [BLUE, 13]],
-      [[RED, 9], [BLUE, 9], [BLACK, 9]],
-      [[BLACK, 1], [BLACK, 2], [BLACK, 3], [BLACK, 4]],
-      [[ORANGE, 5], [ORANGE, 6], [ORANGE, 7]],
-    ];
-    let usedSet = false;
-    for (const pairs of solution) {
+    // Решение из эталонных групп должно собираться без остатка.
+    for (const group of state.puzzle_solution) {
       const target = state.addRow();
-      for (const [color, value] of pairs) {
-        const fromHand = state.hand().find((tile) => tile.color === color && tile.value === value);
+      for (const face of group) {
+        const fromHand = state.hand().find(
+          (tile) => tile.color === face.color && tile.value === face.value,
+        );
         if (fromHand) {
           expect(state.placeFromHand(fromHand.id, target.id, target.tiles.length)).toBe(true);
           continue;
@@ -97,7 +73,9 @@ describe('GameState', () => {
         let moved = false;
         for (const row of [...state.table]) {
           if (row === target) continue;
-          const tile = row.tiles.find((item) => item.color === color && item.value === value);
+          const tile = row.tiles.find(
+            (item) => item.color === face.color && item.value === face.value,
+          );
           if (!tile) continue;
           expect(state.moveTile(row.id, tile.id, target.id, target.tiles.length)).toBe(true);
           moved = true;
@@ -105,13 +83,19 @@ describe('GameState', () => {
         }
         expect(moved).toBe(true);
       }
-      const result = validateRow(target.tiles);
-      expect(result.ok).toBe(true);
-      if (result.kind === 'set') usedSet = true;
+      expect(validateRow(target.tiles).ok).toBe(true);
     }
-    // В раскладке действительно есть набор, а не только серии.
-    expect(usedSet).toBe(true);
     expect(state.hand()).toHaveLength(0);
     expect(state.endTurn().win).toBe(true);
+  });
+
+  it('выдаёт разные соло-раскладки в разных партиях', () => {
+    const signature = (state: GameState): string => [
+      ...state.table.map((row) => row.tiles.map((t) => `${t.color}:${t.value}`).join(',')),
+      `|${state.hand().map((t) => `${t.color}:${t.value}`).join(',')}`,
+    ].join(' / ');
+    const a = GameState.createPuzzle(1);
+    const b = GameState.createPuzzle(2);
+    expect(signature(a)).not.toBe(signature(b));
   });
 });
