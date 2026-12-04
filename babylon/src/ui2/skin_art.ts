@@ -1317,21 +1317,24 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     ctx.lineTo(S * 0.38, S * 0.74);
     ctx.stroke();
   } else if (name === 'gamepad') {
-    // Корпус геймпада: белая заливка, а крестовина и кнопки вырезаны.
-    // Держим фигуру с запасом от краёв текстуры, иначе на маленьком
-    // размере рукоятки выглядят обрезанными.
+    // Корпус геймпада: плавные плечи и рукоятки. Дополнительно вписываем
+    // фигуру в центр текстуры с запасом, чтобы на маленьком размере углы
+    // не выглядели обрезанными.
+    ctx.save();
+    ctx.translate(S * 0.08, S * 0.08);
+    ctx.scale(0.84, 0.84);
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(S * 0.26, S * 0.47);
-    ctx.quadraticCurveTo(S * 0.13, S * 0.48, S * 0.14, S * 0.68);
-    ctx.quadraticCurveTo(S * 0.15, S * 0.79, S * 0.27, S * 0.74);
-    ctx.lineTo(S * 0.39, S * 0.64);
-    ctx.lineTo(S * 0.61, S * 0.64);
-    ctx.lineTo(S * 0.73, S * 0.74);
-    ctx.quadraticCurveTo(S * 0.85, S * 0.79, S * 0.86, S * 0.68);
-    ctx.quadraticCurveTo(S * 0.87, S * 0.48, S * 0.74, S * 0.47);
-    ctx.lineTo(S * 0.62, S * 0.38);
-    ctx.lineTo(S * 0.38, S * 0.38);
+    ctx.moveTo(S * 0.36, S * 0.37);
+    ctx.bezierCurveTo(S * 0.28, S * 0.37, S * 0.22, S * 0.41, S * 0.19, S * 0.47);
+    ctx.bezierCurveTo(S * 0.13, S * 0.57, S * 0.12, S * 0.70, S * 0.18, S * 0.75);
+    ctx.bezierCurveTo(S * 0.24, S * 0.80, S * 0.31, S * 0.76, S * 0.35, S * 0.70);
+    ctx.lineTo(S * 0.40, S * 0.64);
+    ctx.lineTo(S * 0.60, S * 0.64);
+    ctx.lineTo(S * 0.65, S * 0.70);
+    ctx.bezierCurveTo(S * 0.69, S * 0.76, S * 0.76, S * 0.80, S * 0.82, S * 0.75);
+    ctx.bezierCurveTo(S * 0.88, S * 0.70, S * 0.87, S * 0.57, S * 0.81, S * 0.47);
+    ctx.bezierCurveTo(S * 0.78, S * 0.41, S * 0.72, S * 0.37, S * 0.64, S * 0.37);
     ctx.closePath();
     ctx.fill();
     ctx.globalCompositeOperation = 'destination-out';
@@ -1350,6 +1353,7 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     ctx.arc(S * 0.72, S * 0.55, S * 0.026, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
   }
 
   const url = c.toDataURL('image/png');

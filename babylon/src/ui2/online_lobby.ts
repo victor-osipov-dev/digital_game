@@ -235,6 +235,10 @@ export class OnlineLobby {
 
   private lobbyCodeLab!: ReturnType<typeof mkLabel>;
   private lobbySeats!: ReturnType<typeof mkLabel>;
+  private lobbyCard!: Container;
+  private lobbyPeopleCircle!: Rectangle;
+  private lobbyCopyBtn!: Button;
+  private lobbyCopyIcon!: GuiImage;
   private lobbyPlayers!: StackPanel;
   private lobbyNoteLab!: ReturnType<typeof mkLabel>;
   private startBtn!: Button;
@@ -957,6 +961,52 @@ export class OnlineLobby {
     return page;
   }
 
+  // Карточка комнаты растёт под реальный текст: при крупном кегле строка
+  // мест переносится, а кнопка копирования уезжает вниз, а не обрезается.
+  private layoutLobbyCard(): void {
+    if (!this.lobbyCard || !this.lobbyCodeLab || !this.lobbySeats
+      || !this.lobbyCopyBtn || !this.lobbyCopyIcon || !this.lobbyPeopleCircle) return;
+    const pad = 14;
+    const textLeft = pad + 66 + 14;
+    const textW = Math.max(120, this.avail - textLeft - pad);
+
+    const codeSample = this.lobbyCodeLab.text || t('Комната %s', 'XXXXX');
+    const codeFont = fitTextFontSize(codeSample, textW, fs(24), 15, true);
+    const codeH = Math.ceil(codeFont * 1.3);
+    this.lobbyCodeLab.fontSize = codeFont;
+    this.lobbyCodeLab.width = px(textW);
+    this.lobbyCodeLab.height = px(codeH);
+    this.lobbyCodeLab.left = px(textLeft);
+    this.lobbyCodeLab.top = px(pad);
+
+    const seatsSample = this.lobbySeats.text
+      || t('%s · Свободно %d из %d · Первый ход: %s', 'Россия 2', 3, 4, t('от 30'));
+    const seatsFont = fs(13);
+    const seatsWrapped = wrapTextToWidth(seatsSample, textW, seatsFont);
+    const seatsH = Math.max(Math.ceil(seatsFont * 1.4), estimateWrappedTextHeight(seatsWrapped, textW, seatsFont));
+    this.lobbySeats.fontSize = seatsFont;
+    this.lobbySeats.width = px(textW);
+    this.lobbySeats.height = px(seatsH + 2);
+    this.lobbySeats.left = px(textLeft);
+    this.lobbySeats.top = px(pad + codeH + 2);
+
+    const copyText = this.lobbyCopyBtn.textBlock?.text ?? t('Скопировать код');
+    const copyBase = fs(14);
+    const copyW = Math.max(96, Math.min(textW, Math.ceil(measureTextWidth(copyText, copyBase)) + 54));
+    const copyFont = fitTextFontSize(copyText, copyW - 54, copyBase, 11);
+    const copyH = Math.max(38, Math.ceil(copyFont * 1.35) + 12);
+    this.lobbyCopyBtn.fontSize = copyFont;
+    this.lobbyCopyBtn.width = px(copyW);
+    this.lobbyCopyBtn.height = px(copyH);
+    this.lobbyCopyBtn.left = px(textLeft);
+    this.lobbyCopyBtn.top = px(pad + codeH + 2 + seatsH + 10);
+    this.lobbyCopyIcon.left = px(-(Math.ceil(measureTextWidth(copyText, copyFont)) / 2 + 14));
+
+    const cardH = Math.max(154, pad + codeH + 2 + seatsH + 10 + copyH + pad);
+    this.lobbyCard.height = px(cardH);
+    this.lobbyPeopleCircle.top = px(Math.max(16, Math.round((cardH - 66) / 2)));
+  }
+
   private tabButton(label: string, tab: 'create' | 'code', row: StackPanel, sideBySide: boolean, icon?: 'people' | 'enter'): Button {
     const active = (): boolean => this.roomsTab === tab;
     // В ряд — половина ширины; в колонке — вся ширина.
@@ -1004,15 +1054,15 @@ export class OnlineLobby {
     page.isVisible = false;
 
     const pad = 14;
-    const cardH = 154;
     const card = softPanel({
       bg: '#0D2015EE',
       border: '#FFD54F',
       thickness: 2,
       corner: 20,
-      height: cardH,
+      height: 154,
     });
     card.root.width = '100%';
+    this.lobbyCard = card.root;
     page.addControl(card.root);
 
     const peopleCircle = new Rectangle('onlLobbyPeopleBg');
@@ -1027,6 +1077,7 @@ export class OnlineLobby {
     peopleCircle.left = px(pad);
     peopleCircle.top = px(26);
     peopleCircle.isHitTestVisible = false;
+    this.lobbyPeopleCircle = peopleCircle;
     card.root.addControl(peopleCircle);
     const peopleIcon = new GuiImage('onlLobbyPeople', menuIconTexture('people', '#F4C542', 64));
     peopleIcon.width = px(38);
@@ -1077,6 +1128,7 @@ export class OnlineLobby {
     copyBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     copyBtn.left = px(textLeft);
     copyBtn.top = px(96);
+    this.lobbyCopyBtn = copyBtn;
     const copyIcon = new GuiImage('onlLobbyCopy', menuIconTexture('copy', '#FFD54F', 40));
     copyIcon.width = px(17);
     copyIcon.height = px(17);
@@ -1086,8 +1138,10 @@ export class OnlineLobby {
     copyIcon.left = px(-(Math.ceil(measureTextWidth(copyText, copyFont)) / 2 + 14));
     copyIcon.isHitTestVisible = false;
     copyIcon.isPointerBlocker = false;
+    this.lobbyCopyIcon = copyIcon;
     copyBtn.addControl(copyIcon);
     card.root.addControl(copyBtn);
+    this.layoutLobbyCard();
 
     // ===== «Места в комнате» =====
     const secRow = new Container('onlLobbySeatsTitle');
@@ -1104,8 +1158,10 @@ export class OnlineLobby {
     pin.isHitTestVisible = false;
     secRow.addControl(pin);
     const seatsTitle = t('Места в комнате');
-    const seatsFont = fs(16);
-    const seatsTextW = Math.ceil(measureTextWidth(seatsTitle, seatsFont)) + 2;
+    // Заголовок рисуется жирным: мерим тем же начертанием, иначе при
+    // крупном тексте последняя буква обрезалась.
+    const seatsFont = fitTextFontSize(seatsTitle, Math.max(120, this.avail - 50), fs(16), 12, true);
+    const seatsTextW = Math.ceil(measureTextWidth(seatsTitle, seatsFont, true)) + 2;
     const seatsLab = mkLabel(seatsTitle, {
       fontSize: seatsFont, color: '#FFFFFF', width: seatsTextW, height: 30,
       align: 'left', hAlign: 'left', vAlign: 'center', noWrap: true,
@@ -1208,9 +1264,7 @@ export class OnlineLobby {
       height: 50,
       fontSize: fs(16),
       corner: 14,
-      theme: {
-        bg: '#25342B', hover: '#30453A', press: '#1A261F', border: '#FFFFFF14',
-      },
+      theme: GREY_THEME,
       onClick: () => void this.doLeaveRoom(),
     });
     this.leaveBtn.width = '100%';
@@ -1256,9 +1310,11 @@ export class OnlineLobby {
     }
     setNote(this.statusLab, text, warn);
     // Строка статуса стоит вплотную к иконке сигнала: ширина по тексту,
-    // иначе значок уезжал к правому краю широкой колонки.
-    const statusFont = fs(14);
+    // иначе значок уезжал к правому краю широкой колонки. При крупном
+    // тексте ужимаем кегль, чтобы «Сервер: Россия 2» не обрезался.
     const statusMaxW = Math.max(80, this.avail - this.backBtnW - 10 - 18 - 8 - 16 - 8);
+    const statusFont = fitTextFontSize(text, statusMaxW, fs(14), 11);
+    this.statusLab.fontSize = statusFont;
     this.statusLab.width = px(Math.min(statusMaxW, Math.ceil(measureTextWidth(text, statusFont)) + 4));
   }
 
@@ -2059,6 +2115,7 @@ export class OnlineLobby {
     this.lobbySeats.text = t('%s · Свободно %d из %d · Первый ход: %s',
       t(this.app.api.ref?.name ?? '?'), Math.max(0, room.seats - taken), room.seats,
       room.require30 ? t('от 30') : t('любой'));
+    this.layoutLobbyCard();
 
     const isHost = room.isHost;
     this.startBtn.isVisible = isHost;
