@@ -36,6 +36,7 @@ import {
   mkLabel,
   modalOverlay,
   popupList,
+  rethemeButton,
   setButtonLabel,
   setInputMaxLength,
   SKIN,
@@ -67,7 +68,15 @@ const GREY_THEME: ButtonTheme = {
   bg: '#102B1C', hover: '#173A27', press: '#0A2014', border: '#2E6B45',
 };
 const TAB_ACTIVE: ButtonTheme = {
-  bg: '#1D5634', hover: '#256A41', press: '#154329', border: '#4C9A68',
+  bg: '#1D5634', hover: '#256A41', press: '#154329', border: '#7CE68E',
+};
+// Формы комнаты: светлее фон, золотые рамки и подписи, светлая зелёная
+// главная кнопка — по мотивам светлого варианта оформления.
+const FORM_FIELD_THEME: ButtonTheme = {
+  bg: '#0C2B1A', hover: '#143C26', press: '#082113', border: '#7F6A35',
+};
+const FORM_CTA_THEME: ButtonTheme = {
+  bg: '#36C95C', hover: '#45DB6C', press: '#2AA848', border: '#9DFFB2',
 };
 
 const ROOMS_PAGE_SIZE = 5;
@@ -822,70 +831,242 @@ export class OnlineLobby {
     this.tabCreateBtn = this.tabButton(t('Создать комнату'), 'create', tabs, !stackTabs, 'people');
     this.tabCodeBtn = this.tabButton(t('Войти по коду'), 'code', tabs, !stackTabs, 'enter');
 
+    // --- формы создания и входа: две карточки, видна только выбранная.
+    const formLabelFont = fs(12);
+    const formFieldFont = fs(15);
+    const formLabelH = Math.max(18, Math.ceil(formLabelFont * 1.5));
+    const formFieldH = Math.max(FIELD_H, Math.ceil(formFieldFont * 1.7) + 14);
+    const formInnerW = Math.max(160, this.avail - 32);
+    const formPad = 14;
+    const formGap = 10;
+
+    const labelBlock = (text: string): { ctl: ReturnType<typeof mkLabel>; h: number } => {
+      const wrapped = wrapTextToWidth(text, formInnerW, formLabelFont);
+      const h = Math.max(
+        formLabelH,
+        Math.ceil(estimateWrappedTextHeight(wrapped, formInnerW, formLabelFont)),
+      );
+      const ctl = mkLabel(wrapped, {
+        fontSize: formLabelFont, color: '#EAD9A6', width: formInnerW, height: h,
+        align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
+      });
+      ctl.isHitTestVisible = false;
+      return { ctl, h };
+    };
+
+    // Поле в тёмно-зелёной рамке: сам InputText без собственного фона,
+    // чтобы подсветка фокуса была общей с карточкой.
+    const fieldShell = (
+      placeholder: string,
+      secret = false,
+    ): { root: Container; input: InputText; h: number } => {
+      const shell = softPanel({
+        bg: '#0C2B1A', border: '#7F6A35', thickness: 1, corner: 12,
+      });
+      shell.root.width = '100%';
+      shell.root.height = px(formFieldH);
+      const input = mkField(placeholder, { secret });
+      input.width = '100%';
+      input.height = px(formFieldH);
+      input.fontSize = formFieldFont;
+      input.color = '#FFF6DC';
+      input.placeholderColor = '#94A894';
+      input.background = '';
+      input.focusedBackground = '';
+      input.thickness = 0;
+      shell.root.addControl(input);
+      input.onFocusObservable.add(() => {
+        shell.fill.color = '#F2D36B';
+        shell.fill.background = '#123B25';
+      });
+      input.onBlurObservable.add(() => {
+        shell.fill.color = '#7F6A35';
+        shell.fill.background = '#0C2B1A';
+      });
+      return { root: shell.root, input, h: formFieldH };
+    };
+
+    const fieldGroup = (
+      label: string,
+      field: { root: Container; h: number },
+    ): { root: StackPanel; h: number } => {
+      const lb = labelBlock(label);
+      const g = new StackPanel('formFieldGroup');
+      g.isVertical = true;
+      g.spacing = 5;
+      g.width = '100%';
+      g.height = px(lb.h + 5 + field.h);
+      g.addControl(lb.ctl);
+      g.addControl(field.root);
+      return { root: g, h: lb.h + 5 + field.h };
+    };
+
+    const makeCard = (): { card: ReturnType<typeof softPanel>; body: StackPanel } => {
+      const card = softPanel({
+        bg: '#123B26F2', border: '#D9B44A', thickness: 1, corner: 16,
+      });
+      card.root.width = '100%';
+      const body = new StackPanel('formCardBody');
+      body.isVertical = true;
+      body.spacing = formGap;
+      body.width = '100%';
+      body.paddingLeft = px(16);
+      body.paddingRight = px(16);
+      body.paddingTop = px(formPad);
+      body.paddingBottom = px(formPad);
+      card.root.addControl(body);
+      return { card, body };
+    };
+
+    const finishCard = (card: ReturnType<typeof softPanel>, body: StackPanel): void => {
+      const kids = body.children;
+      const sum = kids.reduce((acc, c) => acc + (Number.parseFloat(String(c.height)) || 0), 0)
+        + body.spacing * Math.max(0, kids.length - 1)
+        + formPad * 2;
+      body.height = px(sum);
+      card.root.height = px(sum);
+    };
+
+    const formHeader = (
+      icon: 'people' | 'enter',
+      title: string,
+    ): Container => {
+      const row = hrow(12);
+      row.width = '100%';
+      row.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+      const iconBox = new Rectangle('formHeadIcon');
+      iconBox.width = px(44);
+      iconBox.height = px(44);
+      iconBox.cornerRadius = 22;
+      iconBox.thickness = 1;
+      iconBox.color = '#D9B44A';
+      iconBox.background = '#0B2A1A';
+      iconBox.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      const img = new GuiImage('formHeadImg', menuIconTexture(icon, '#F2C94C', 64));
+      img.width = px(24);
+      img.height = px(24);
+      img.stretch = GuiImage.STRETCH_FILL;
+      img.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+      img.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      img.isHitTestVisible = false;
+      iconBox.addControl(img);
+      row.addControl(iconBox);
+
+      const textW = Math.max(80, formInnerW - 56);
+      const titleFont = fitTextFontSize(title, textW, fs(18), 14, true);
+      const titleH = Math.ceil(titleFont * 1.3);
+      const titleLab = mkLabel(title, {
+        fontSize: titleFont, color: '#F2C94C', width: textW, height: titleH,
+        align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
+      });
+      titleLab.fontWeight = 'bold';
+      titleLab.isHitTestVisible = false;
+      row.addControl(titleLab);
+      row.height = px(Math.max(44, titleH));
+      return row;
+    };
+
+    const formCta = (
+      label: string,
+      onClick: () => void,
+    ): { btn: Button; h: number } => {
+      const ctaFont = fitTextFontSize(label, formInnerW - 48, fs(16), 12, true);
+      const h = Math.max(50, Math.ceil(ctaFont * 1.6) + 16);
+      const btn = accentButton(label, FORM_CTA_THEME, h, ctaFont);
+      btn.width = '100%';
+      btn.textBlock!.fontWeight = 'bold';
+      btn.onPointerUpObservable.add(onClick);
+      return { btn, h };
+    };
+
     // --- создать (за вкладкой)
     this.createBox = new StackPanel('onlCreate');
     this.createBox.isVertical = true;
-    this.createBox.spacing = 8;
+    this.createBox.spacing = 0;
     this.createBox.isVisible = false;
     page.addControl(this.createBox);
-    this.createBox.addControl(headerLabel(t('Своя комната'), fs(19)));
-    const crow = hrow(8);
-    crow.width = '100%';
-    crow.height = px(FIELD_H);
-    this.createBox.addControl(crow);
-    const seatsItems: string[] = [];
-    for (let n = 2; n <= 5; n += 1) seatsItems.push(t('мест: %d', n));
-    this.seatsDropdown = dropdownRow('', this.ctx, { height: FIELD_H, fontSize: fs(15) });
-    this.seatsDropdown.setOptions(seatsItems, 1, () => undefined);
-    // В оригинале это OptionButton без подписи: метку прячем, кнопку
-    // дожимаем до честной ширины элемента.
-    const seatsLbl = this.seatsDropdown.root.children[0] as Control;
-    seatsLbl.isVisible = false;
-    const seatsBtn = this.seatsDropdown.root.children[1] as Control;
-    seatsBtn.isVisible = true;
-    seatsBtn.width = px(110);
-    seatsBtn.height = px(FIELD_H);
-    this.seatsDropdown.root.height = px(FIELD_H);
-    this.seatsDropdown.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-    crow.addControl(this.seatsDropdown.root);
-    // как в оригинале: название и пароль делят остаток ширины ряда
-    // поровну (SIZE_EXPAND_FILL twice); «100%» в горизонтальном ряду
-    // выталкивает соседей за край — только числа
-    const nameW = Math.max(100, Math.round((this.avail - 110 - 16) / 2));
-    this.roomName = mkField(t('название (необязательно)'), { width: nameW });
-    crow.addControl(this.roomName);
-    this.roomPass = mkField(t('пароль (необязательно)'), { width: nameW, secret: true });
-    crow.addControl(this.roomPass);
-    const chk = checkboxRow(t('Первый ход: от 30'), this.require30, {
-      height: 38,
-      fontSize: fs(15),
-      onChange: (v) => { this.require30 = v; },
-    });
-    chk.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
-    this.createBox.addControl(chk.root);
-    this.createBtn = accentButton(t('Создать'), BUTTON_STYLE.green, ROUND_H, fs(16));
-    this.createBtn.onPointerUpObservable.add(() => void this.doCreate());
-    this.createBox.addControl(this.createBtn);
+    {
+      const { card, body } = makeCard();
+      this.createBox.addControl(card.root);
+      body.addControl(formHeader(
+        'people',
+        t('Создать комнату'),
+      ));
+      const nameField = fieldShell(t('Например: Друзья'));
+      this.roomName = nameField.input;
+      setInputMaxLength(this.roomName, 32);
+      body.addControl(fieldGroup(t('Название комнаты'), nameField).root);
 
-    // --- по коду (за вкладкой), форма стоит сразу за созданием
+      const passField = fieldShell(t('Введите пароль'), true);
+      this.roomPass = passField.input;
+      body.addControl(fieldGroup(t('Пароль (необязательно)'), passField).root);
+
+      const seatsItems: string[] = [];
+      for (let n = 2; n <= 5; n += 1) seatsItems.push(t('мест: %d', n));
+      const seatsLb = labelBlock(t('Максимум игроков'));
+      const seatsGroup = new StackPanel('formSeatsGroup');
+      seatsGroup.isVertical = true;
+      seatsGroup.spacing = 5;
+      seatsGroup.width = '100%';
+      seatsGroup.height = px(seatsLb.h + 5 + formFieldH);
+      seatsGroup.addControl(seatsLb.ctl);
+      this.seatsDropdown = dropdownRow('', this.ctx, {
+        height: formFieldH, fontSize: formFieldFont, btnWidth: formInnerW,
+      });
+      this.seatsDropdown.setOptions(seatsItems, 1, () => undefined);
+      const seatsLbl = this.seatsDropdown.root.children[0] as Control;
+      seatsLbl.isVisible = false;
+      this.seatsDropdown.root.width = '100%';
+      this.seatsDropdown.root.height = px(formFieldH);
+      this.seatsDropdown.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      const seatsBtn = this.seatsDropdown.root.children[1] as Button;
+      rethemeButton(seatsBtn, FORM_FIELD_THEME);
+      seatsBtn.width = px(formInnerW);
+      seatsBtn.height = px(formFieldH);
+      seatsGroup.addControl(this.seatsDropdown.root);
+      body.addControl(seatsGroup);
+
+      const chk = checkboxRow(t('Первый ход: от 30'), this.require30, {
+        height: Math.max(38, Math.ceil(fs(15) * 1.6)),
+        fontSize: formFieldFont,
+        onChange: (v) => { this.require30 = v; },
+      });
+      chk.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+      body.addControl(chk.root);
+
+      const cta = formCta(t('Создать комнату'), () => void this.doCreate());
+      this.createBtn = cta.btn;
+      body.addControl(cta.btn);
+      finishCard(card, body);
+    }
+
+    // --- по коду (за вкладкой)
     this.codeBox = new StackPanel('onlCode');
     this.codeBox.isVertical = true;
-    this.codeBox.spacing = 8;
+    this.codeBox.spacing = 0;
     this.codeBox.isVisible = false;
     page.addControl(this.codeBox);
-    this.codeBox.addControl(headerLabel(t('Войти по коду'), fs(15)));
-    const codeRow = hrow(8);
-    codeRow.width = '100%';
-    codeRow.height = px(FIELD_H);
-    this.codeBox.addControl(codeRow);
-    this.joinCode = mkField(t('код'), { width: Math.round(this.avail * 0.3) });
-    codeRow.addControl(this.joinCode);
-    this.joinPass = mkField(t('пароль'), { width: Math.round(this.avail * 0.3), secret: true });
-    codeRow.addControl(this.joinPass);
-    this.joinBtn = greyButton(t('Войти'), FIELD_H, fs(15), 110);
-    this.joinBtn.onPointerUpObservable.add(() =>
-      void this.doJoin(this.joinCode.text.trim().toUpperCase(), this.joinPass.text));
-    codeRow.addControl(this.joinBtn);
+    {
+      const { card, body } = makeCard();
+      this.codeBox.addControl(card.root);
+      body.addControl(formHeader(
+        'enter',
+        t('Войти по коду'),
+      ));
+      const codeField = fieldShell(t('Например: 3JXVG'));
+      this.joinCode = codeField.input;
+      body.addControl(fieldGroup(t('Код комнаты'), codeField).root);
+
+      const passField = fieldShell(t('Пароль, если есть'), true);
+      this.joinPass = passField.input;
+      body.addControl(fieldGroup(t('Пароль (необязательно)'), passField).root);
+
+      const cta = formCta(t('Войти в комнату'), () =>
+        void this.doJoin(this.joinCode.text.trim().toUpperCase(), this.joinPass.text));
+      this.joinBtn = cta.btn;
+      body.addControl(cta.btn);
+      finishCard(card, body);
+    }
 
     // --- список: счётчик комнат и обновление в одной строке с заголовком.
     // Отдельная строка «Комнат найдено: 0» дублировала пустое состояние,
@@ -1041,8 +1222,8 @@ export class OnlineLobby {
   private syncRoomsTab(): void {
     this.createBox.isVisible = this.roomsTab === 'create';
     this.codeBox.isVisible = this.roomsTab === 'code';
-    this.tabCreateBtn.background = this.roomsTab === 'create' ? TAB_ACTIVE.bg : GREY_THEME.bg;
-    this.tabCodeBtn.background = this.roomsTab === 'code' ? TAB_ACTIVE.bg : GREY_THEME.bg;
+    rethemeButton(this.tabCreateBtn, this.roomsTab === 'create' ? TAB_ACTIVE : GREY_THEME);
+    rethemeButton(this.tabCodeBtn, this.roomsTab === 'code' ? TAB_ACTIVE : GREY_THEME);
   }
 
   // =============================================================== страница лобби комнаты
