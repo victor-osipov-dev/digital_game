@@ -183,7 +183,7 @@ export function claimDailyReward(): number {
 }
 
 /** Сложность соперника в ежедневной партии: одинаковая для всех игроков. */
-export const DAILY_BOT_LEVEL = 0;
+export const DAILY_BOT_LEVEL = 3;
 
 /** Сколько монет дадут за сегодняшнюю ежедневную партию (без изменения). */
 export function dailyRewardPreview(): number {

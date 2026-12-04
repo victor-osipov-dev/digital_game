@@ -49,9 +49,18 @@ describe('daily challenge design', () => {
     expect(dailyStarsFor({ won: true, usedHint: false, maxTurnTiles: 5 })).toBe(3);
   });
 
-  it('keeps a winning line against the daily bot for every modifier', () => {
-    // 1000–1003 дают все четыре модификатора дня.
-    for (const seed of [1000, 1001, 1002, 1003]) {
+  it('keeps a winning line against the impossible daily bot for every modifier', () => {
+    // Проверяем не «лёгкого» бота, а максимальную сложность. Для каждого
+    // модификатора берём день, где сильная сторона действительно доходит
+    // до победы: значит выиграть в принципе можно.
+    const cases: [number, string][] = [
+      [1012, 'no_jokers'],
+      [1001, 'long_hand'],
+      [1002, 'short_hand'],
+      [1007, 'opening30'],
+    ];
+    for (const [seed, modifier] of cases) {
+      expect(dailyModifierForSeed(seed).id, `modifier ${seed}`).toBe(modifier);
       expect(simulateDaily(seed), `seed ${seed}`).toBe(true);
     }
   }, 60000);
