@@ -471,14 +471,27 @@ export class MenuScreen {
     const smallFont = fsCapped(10, 1);
     const chipFont = fsCapped(10, 1);
     const chipText = t('День %d из %d', state.todayDay, CHECKIN_DAYS);
-    const chipW = Math.max(58, Math.ceil(measureTextWidth(chipText, chipFont)) + 18);
+    // Плашка дня тоже жирная: меряем тем же начертанием, иначе край буквы
+    // прижимается к рамке и обрезается.
+    const chipW = Math.max(58, Math.ceil(measureTextWidth(chipText, chipFont, true)) + 18);
     const chipH = 24;
     const titleText = t('Ежедневный вход');
-    const titleMaxW = Math.max(90, innerW - 42 - chipW - 8);
-    const titleFont = fitTextFontSize(titleText, titleMaxW, fsCapped(16, 1), 11);
+    const titleMaxW = Math.max(90, innerW - 42 - chipW - 10);
+    // Заголовок рисуется жирным: подбираем кегль по жирной ширине и оставляем
+    // пару пикселей запаса, чтобы буквы не липли к краям плашки.
+    const titleFont = fitTextFontSize(titleText, Math.max(60, titleMaxW - 4), fsCapped(16, 1), 11, true);
     const titleH = Math.ceil(titleFont * 1.4);
     const headerH = Math.max(36, titleH + 4);
-    const circleS = Math.max(24, Math.min(32, Math.floor((innerW - 64 - 6 * 4) / CHECKIN_DAYS)));
+    // Бонус справа: ширина зависит от числа (+20, +100), иначе сумма
+    // обрезается по бокам. Дни ужимаются под фактическую ширину бонуса.
+    const bonusText = `+${state.bonus}`;
+    const bonusFont = fsCapped(15, 1);
+    const bonusTextW = Math.ceil(measureTextWidth(bonusText, bonusFont, true));
+    const bonusW = 24 + Math.max(18, bonusTextW + 6);
+    const circleS = Math.max(
+      22,
+      Math.min(32, Math.floor((innerW - bonusW - 8 - (CHECKIN_DAYS - 1) * 4) / CHECKIN_DAYS)),
+    );
     const stripH = circleS;
     const btnH = 44;
     const hintH = Math.ceil(smallFont * 1.6);
@@ -570,7 +583,6 @@ export class MenuScreen {
     }
 
     // Справа от дней — сегодняшний бонус.
-    const bonusW = 60;
     const bonus = new Container('checkinBonus');
     bonus.width = px(bonusW);
     bonus.height = px(stripH);
@@ -590,8 +602,8 @@ export class MenuScreen {
     bonusIcon.left = px(-1);
     bonusIcon.isHitTestVisible = false;
     bonus.addControl(bonusIcon);
-    const bonusLab = mkLabel(`+${state.bonus}`, {
-      color: MENU.goldSoft, fontSize: fsCapped(15, 1), width: px(bonusW - 24), height: px(stripH),
+    const bonusLab = mkLabel(bonusText, {
+      color: MENU.goldSoft, fontSize: bonusFont, width: px(bonusW - 24), height: px(stripH),
       align: 'right', hAlign: 'left', vAlign: 'center', noWrap: true,
     });
     bonusLab.fontWeight = 'bold';
