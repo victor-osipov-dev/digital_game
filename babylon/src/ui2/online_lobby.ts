@@ -271,6 +271,8 @@ export class OnlineLobby {
   private lobbyReady = false;
   private started = false;
   private connecting = false;
+  // Общий незавершённый вход: второй вызов doConnect ждёт тот же сокет.
+  private connectTask: Promise<void> | null = null;
   private boardOpen = false;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   private roomsTimer: ReturnType<typeof setInterval> | null = null;
@@ -292,6 +294,8 @@ export class OnlineLobby {
     this.stopTimers();
     this.stopRoomsSpin();
     this.roomsSpinner = null;
+    // Модалка лидерборда живёт в старом дереве и сейчас исчезнет.
+    this.boardOpen = false;
     root.clearControls();
 
     const vw = viewWidth();
@@ -1674,8 +1678,16 @@ export class OnlineLobby {
   // _do_connect-порт: сессия общая для кластера, вход на любом сервере
   // открывает комнаты; партия живёт только на своём сервере, поэтому
   // сервер выбирается один раз и не меняется посреди игры.
-  async doConnect(): Promise<void> {
-    if (this.connecting) return;
+  doConnect(): Promise<void> {
+    if (this.connectTask) return this.connectTask;
+    const task = this.doConnectInner().finally(() => {
+      if (this.connectTask === task) this.connectTask = null;
+    });
+    this.connectTask = task;
+    return task;
+  }
+
+  private async doConnectInner(): Promise<void> {
     // Главное меню может уже поднимать сохранённую сессию. Дождёмся этого
     // рукопожатия, чтобы не открыть второй сокет и не вытеснить себя из
     // комнаты во время resume.
@@ -2877,6 +2889,17 @@ export class OnlineLobby {
     this.returning = true;
     this.setBusy(t('Заходим в %s…', room.code));
     try {
+      // Меню могло открыть экран до завершения входа: rejoin нельзя слать
+      // в закрытый сокет. Ждём общий doConnect (он же ждёт меню).
+      if (!this.app.api.isOpen) {
+        await this.doConnect();
+        if (!this.app.api.isOpen) {
+          this.setBusy('');
+          this.showToast(t('Нет связи с сервером'));
+          return;
+        }
+        this.setBusy(t('Заходим в %s…', room.code));
+      }
       if (room.state === 'playing') {
         const env = await this.app.api.rejoin();
         this.setBusy('');
@@ -2947,6 +2970,21 @@ export class OnlineLobby {
     if (this.roomsTimer !== null) clearInterval(this.roomsTimer);
     this.healthTimer = null;
     this.roomsTimer = null;
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+  }
+
+  /** Ушли с сетевого экрана: никаких фоновых опросов и анимаций. */
+  suspend(): void {
+    this.stopTimers();
+    this.stopRoomsSpin();
+  }
+
+  /** Экран пересобран/показан заново — возвращаем фоновые опросы. */
+  resumeTimers(): void {
+    this.startTimers();
   }
 
   // _on_tick-порт: сервер умирает молча — сами пробуем вернуться.

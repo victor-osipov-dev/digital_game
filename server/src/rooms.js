@@ -168,13 +168,18 @@ class Rooms {
     if (!room) return { ok: false, reason: 'Комната не найдена' };
     const busy = this._requireNoActiveGame(user, room.code);
     if (busy) return busy;
-    if (room.passwordHash && !this._checkRoomPassword(room, password)) {
-      return { ok: false, reason: 'Неверный пароль комнаты' };
-    }
+    // Свой стул возвращается без пароля: пароль нужен только новым входящим.
     const existing = room.seatOfUser(user.id);
     if (existing !== -1) {
       // Мягкий выход не отбирает место: вернувшемуся отдаём его же стул.
       return { ok: true, room, seat: existing, playing: room.state === 'playing' };
+    }
+    if (room.passwordHash && !this._checkRoomPassword(room, password)) {
+      return { ok: false, reason: 'Неверный пароль комнаты' };
+    }
+    // В завершённую партию новых людей не пускаем: там уже подведён итог.
+    if (room.game && room.game.finished) {
+      return { ok: false, reason: 'Партия уже окончена' };
     }
     if (room.state === 'playing') {
       // В идущую партию можно войти на освободившееся место или взамен
@@ -237,6 +242,11 @@ class Rooms {
     const current = this.roomOf(user);
     if (!current || current.code === code) return null;
     if (current.state === 'playing') {
+      // Оконченная партия уже не держит игрока: её можно молча убрать.
+      if (current.game && current.game.finished) {
+        this._deleteRoom(current, 'оконченная партия освобождает аккаунт');
+        return null;
+      }
       return { ok: false, reason: 'Сначала покиньте текущую партию: room.leave или room.drop' };
     }
     this._leaveLobbySeat(current, user);
@@ -252,6 +262,7 @@ class Rooms {
     room.paused.delete(seat);
     this.byUser.delete(user.id);
     this._dropFromQuick(user.id);
+    this._refreshHost(room);
     this._maybeCloseLobby(room);
     return true;
   }
@@ -285,12 +296,10 @@ class Rooms {
 
   _maybeCloseLobby(room) {
     if (room.state === 'lobby' && room.filled() <= 1) {
-      for (const p of room.players) {
-        if (p && p.userId !== null && p.userId !== undefined) this.byUser.delete(p.userId);
-      }
-      this.rooms.delete(room.code);
-      log.info(`комната ${room.code} удалена (осталось ${room.filled()})`);
+      this._deleteRoom(room, `в лобби осталось ${room.filled()}`);
+      return true;
     }
+    return false;
   }
 
   // ------------------------------------------------------------ боты и автостарт
@@ -344,6 +353,7 @@ class Rooms {
   _seatHumanIntoPlaying(room, user, seat) {
     const wasBot = !!(room.players[seat] && room.players[seat].isBot);
     this._seatPlayer(room, user, seat);
+    if (room._draftRows) room._draftRows.delete(seat);
     if (room.game && room.game.players[seat]) {
       const gp = room.game.players[seat];
       gp.name = user.nick;
@@ -362,6 +372,7 @@ class Rooms {
     const p = room.players[seat];
     if (p && p.userId !== null && p.userId !== undefined) this.byUser.delete(p.userId);
     this._seatBotAt(room, seat);
+    if (room._draftRows) room._draftRows.delete(seat);
     if (room.game && room.game.players[seat] && !room.game.players[seat].dropped) {
       const gp = room.game.players[seat];
       gp.name = room.players[seat].nick;
@@ -583,19 +594,36 @@ class Rooms {
 
   // ------------------------------------------------------------ обрывы
 
+  /** Назначить хостом первого живого человека, если прежний ушёл. */
+  _refreshHost(room) {
+    const host = room.players[room.hostSeat];
+    if (host && !host.isBot) return;
+    for (let i = 0; i < room.seats; i += 1) {
+      const p = room.players[i];
+      if (p && !p.isBot) {
+        room.hostSeat = i;
+        return;
+      }
+    }
+  }
+
   /** Сокет отвалился. В лобби — сразу освобождаем место, в партии — ждём. */
-  onDisconnect(user) {
+  onDisconnect(user, socket = null) {
     const code = this.byUser.get(user.id);
     if (!code) return null;
     const room = this.rooms.get(code);
     if (!room) return null;
     const seat = room.seatOfUser(user.id);
     if (seat < 0) return room;
+    // Закрылся не тот сокет, который держит место (вторая вкладка/наблюдатель):
+    // настоящий игрок остаётся в комнате.
+    if (socket && room.sockets.get(seat) && room.sockets.get(seat) !== socket) return room;
     room.sockets.delete(seat);
     if (room.state === 'lobby') {
       room.players[seat] = null;
       this.byUser.delete(user.id);
       this._dropFromQuick(user.id);
+      this._refreshHost(room);
       this._maybeCloseLobby(room);
       return room;
     }
@@ -664,6 +692,13 @@ class Rooms {
         // О конца партии судить нечего: результат уже подведён, место
         // боту — просто чтобы «пустых» фишек не осталось в представлении.
         if (room.game && room.game.finished) {
+          // Последний человек ушёл с экрана результата — комнату незачем
+          // держать: иначе она навсегда остаётся в списке и занимает лимит.
+          if (this.humanCount(room) <= 1) {
+            this._deleteRoom(room, 'последний игрок ушёл после финала');
+            touched.push(room);
+            break;
+          }
           this._botifySeat(room, seat);
           log.info(`комната ${room.code}: место ${seat} занято ботом (партия окончена)`);
           touched.push(room);
@@ -705,6 +740,13 @@ class Rooms {
     }
     room.players[seat] = null;
     room.sockets.delete(seat);
+    if (room._draftRows) room._draftRows.delete(seat);
+    if (room.game) {
+      // Иначе место остаётся «живым» в партии: новый человек сядет на него,
+      // а прежний игрок будет призраком ходить и добирать фишки.
+      room.game.dropPlayer(seat);
+      room.turnDeadlineMs = null;
+    }
     room.touch();
   }
 
@@ -714,6 +756,13 @@ class Rooms {
       if (p && p.userId !== null && p.userId !== undefined) {
         this.byUser.delete(p.userId);
         this._dropFromQuick(p.userId);
+      }
+    }
+    // Клиенты должны узнать, что комнаты больше нет, и вернуться в список.
+    // Сокеты ещё живы — уведомляем до очистки.
+    if (typeof this.onRoomDeleted === 'function') {
+      try { this.onRoomDeleted(room); } catch (e) {
+        log.error(`комната ${room.code}: не удалось разослать закрытие: ${e.message}`);
       }
     }
     // Сокетов в комнате больше нет: иначе рассылка после уборки поедет
@@ -900,11 +949,10 @@ class Rooms {
     }
     for (const room of Array.from(this.rooms.values())) {
       if (room.state === 'lobby' && now - room.lastActivityMs > config.roomIdleTtlMs) {
-        for (const p of room.players) {
-          if (p && p.userId !== null && p.userId !== undefined) this.byUser.delete(p.userId);
-        }
-        this.rooms.delete(room.code);
-        log.info(`комната ${room.code} удалена по таймауту простоя`);
+        this._deleteRoom(room, 'таймаут простоя');
+      } else if (room.state === 'playing' && room.game && room.game.finished
+        && now - room.lastActivityMs > config.roomIdleTtlMs) {
+        this._deleteRoom(room, 'оконченная партия простояла слишком долго');
       }
     }
   }

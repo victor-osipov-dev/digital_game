@@ -4,6 +4,7 @@ import {
   applyItem,
   checkinState,
   claimCheckin,
+  claimDailyReward,
   clearItem,
   dailyRewardPreview,
   dailyStarsToday,
@@ -121,6 +122,17 @@ describe('daily challenge reward', () => {
     expect(dailyStarsToday()).toBe(2);
     expect(recordDailyStars(3)).toBe(3);
     expect(dailyStarsToday()).toBe(3);
+  });
+
+  it('rewards the day the challenge was started, even after midnight', () => {
+    saveSettings({ daily_last: '2026-12-02', daily_streak: 1, coins: 0 });
+    // Партия началась 3-го, а закончилась уже 4-го: награда и серия — за 3-е.
+    expect(claimDailyReward('2026-12-03')).toBe(80);
+    expect(loadSettings().daily_last).toBe('2026-12-03');
+    expect(claimDailyReward('2026-12-03')).toBe(0);
+    // Следующий день при этом не «съеден»: его вызов ещё доступен.
+    expect(claimDailyReward('2026-12-04')).toBe(100);
+    expect(loadSettings().daily_last).toBe('2026-12-04');
   });
 });
 

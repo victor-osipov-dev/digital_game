@@ -7,7 +7,7 @@ import { OfflineGame } from '../ui2/offline_game';
 import { OnlineLobby } from '../ui2/online_lobby';
 import { loadSettings } from '../core/settings';
 import { GameState } from '../core/game_state';
-import { dailySeed, botCharacterFor, DAILY_BOT_LEVEL } from '../core/meta';
+import { dailySeed, dayKey, botCharacterFor, DAILY_BOT_LEVEL } from '../core/meta';
 import { dailyModifierForSeed } from '../core/daily';
 import type { MenuHost, OfflineHost, OnlineStats, ScreenName, StartMode } from '../ui2/ports';
 import { GameEnvelope, RoomLobbyView } from '../net/protocol';
@@ -239,6 +239,9 @@ export class App implements MenuHost, OfflineHost {
     this.online.applyPending(this.api.pendingRoom);
     if (this.lastLobby) this.online.onRoomState(this.lastLobby);
     else this.online.updateButtons();
+    // build() останавливает фоновые опросы; после пересборки (поворот,
+    // смена масштаба) их нужно вернуть, иначе лобби перестаёт обновляться.
+    this.online.resumeTimers();
   }
 
   private wireApi(): void {
@@ -339,6 +342,9 @@ export class App implements MenuHost, OfflineHost {
     }
     // Уход с экрана партии — остановка геймплея для площадки.
     if (this.currentName === 'offline') platform.gameplayStop();
+    // Уход из сетевого меню: гасим его опросы и спиннер. Вернёмся — enter()
+    // запустит таймеры заново.
+    if (this.currentName === 'online' && name !== 'online') this.online.suspend();
     // Плашка «играют по сети» нужна только в меню; не даём ей зависнуть
     // при возврате из лобби/партии до очередного опроса.
     if (name !== 'menu') this.onlineRoomsAvailable = false;
@@ -484,10 +490,13 @@ export class App implements MenuHost, OfflineHost {
     // Ежедневная партия — всегда один человек против бота: одинаковый
     // расклад и правила для всех игроков, соперник фиксированной сложности.
     const daily = mode === 'daily';
+    // Фиксируем день до старта: партия, начатая за минуту до полуночи,
+    // должна остаться партией вчерашнего дня и не «съесть» новый вызов.
+    const dailyDay = daily ? dayKey() : '';
     const count = daily ? 2 : S.player_count;
     const names: string[] = [];
     for (let i = 0; i < count; i += 1) names.push(S.player_names[i] ?? '');
-    const seed = daily ? dailySeed() : undefined;
+    const seed = daily ? dailySeed(dailyDay) : undefined;
     const dailyMod = daily ? dailyModifierForSeed(seed ?? 0) : null;
     const st = GameState.create(
       count,
@@ -510,7 +519,7 @@ export class App implements MenuHost, OfflineHost {
     }
     this.offline = new OfflineGame(this);
     this.offline.build(this.root);
-    this.offline.startGame(st, { daily: mode === 'daily' });
+    this.offline.startGame(st, { daily: mode === 'daily', dailyDay });
   }
 
   getScene(): Scene {
@@ -541,6 +550,16 @@ export class App implements MenuHost, OfflineHost {
   /** Партия реально идёт (для возобновления gameplay после сворачивания). */
   isPlaying(): boolean {
     return !!this.offline?.running;
+  }
+
+  /** Свернули вкладку/окно или площадка поставила игру на паузу. */
+  pauseGame(): void {
+    this.offline?.pauseClock();
+  }
+
+  /** Вернулись в игру — продолжаем локальный отсчёт времени. */
+  resumeGame(): void {
+    this.offline?.resumeClock();
   }
 }
 

@@ -1794,6 +1794,7 @@ test('по истечении срока вдвоём — место освоб�
   assert.ok(touched.includes(room3), 'комната должна попасть в список обновлений');
   assert.strictEqual(room3.players[1], null, 'место ушедшего свободно — занял бы его новый');
   assert.strictEqual(room3.game.players[1].isBot, false, 'бота не ставим: живых остался один');
+  assert.strictEqual(room3.game.players[1].dropped, true, 'ушедший выбыл из очереди ходов');
   assert.strictEqual(room3.waiting, true, 'ждём второго игрока');
   assert.strictEqual(room3.state, 'playing', 'партия не удаляется, пока за ней кто-то есть');
   assert.strictEqual(room3.filled(), 1, 'живой один');
@@ -2789,9 +2790,138 @@ test('черновик вне партии игнорируется', () => {
   hub.stop();
 });
 
-// ================================================================ итог
+// ---- жизненный цикл: сокеты, комнаты, партии
+group('== Жизненный цикл сокетов и комнат ==');
 
-console.log('');
+test('закрытие второго сокета не выбивает игрока из его партии', () => {
+  assert.ok(accounts.register('lc1a', 'secret123', 'ЛЦ1А').ok);
+  assert.ok(accounts.register('lc1b', 'secret123', 'ЛЦ1Б').ok);
+  const hub = newHub();
+  const room = playingRoom('lc1a', 'lc1b');
+  const a = fakeSock(hub, room, 0, userOf('lc1a'));
+  const b = fakeSock(hub, room, 1, userOf('lc1b'));
+  hub.attachSeat(a.ctx, room, 0);
+  hub.attachSeat(b.ctx, room, 1);
+  // Второе соединение того же игрока (вход ради статистики/вторая вкладка)
+  // места не держит.
+  const extraSock = { readyState: 1, send: () => {} };
+  const extraCtx = {
+    socket: extraSock, ip: '127.0.0.9', user: userOf('lc1a'), token: '',
+    roomCode: null, seat: -1, alive: true, observer: false,
+  };
+  hub.sockets.set(extraSock, extraCtx);
+  hub.onClose(extraCtx);
+  assert.ok(!room.paused.has(0), 'настоящее место не должно уйти на паузу');
+  assert.strictEqual(room.sockets.get(0), a.sock, 'сокет места не подменён');
+  assert.ok(room.game.players[0].connected, 'игрок по-прежнему на связи');
+  hub.onClose(b.ctx);
+  rooms.leaveGame(userOf('lc1a'));
+  rooms.leaveGame(userOf('lc1b'));
+  hub.stop();
+});
+
+test('выход из аккаунта снимает место с «на связи», а не оставляет призрака', () => {
+  assert.ok(accounts.register('lc2a', 'secret123', 'ЛЦ2А').ok);
+  assert.ok(accounts.register('lc2b', 'secret123', 'ЛЦ2Б').ok);
+  const hub = newHub();
+  const room = playingRoom('lc2a', 'lc2b');
+  const a = fakeSock(hub, room, 0, userOf('lc2a'));
+  const b = fakeSock(hub, room, 1, userOf('lc2b'));
+  hub.onMessage(a.ctx, Buffer.from(JSON.stringify({ t: C2S.LOGOUT, rid: 'r-logout' })));
+  assert.strictEqual(a.ctx.user, null, 'сессия сокета закрыта');
+  assert.strictEqual(a.ctx.roomCode, null, 'сокет отвязан от комнаты');
+  assert.ok(room.paused.has(0), 'место ушло в обычное ожидание переподключения');
+  assert.ok(!room.game.players[0].connected, 'партия не считает игрока на связи');
+  hub.onClose(b.ctx);
+  rooms.leaveGame(userOf('lc2a'));
+  rooms.leaveGame(userOf('lc2b'));
+  hub.stop();
+});
+
+test('пароль нужен только новому входящему, а не возврату на свой стул', () => {
+  assert.ok(accounts.register('lc3a', 'secret123', 'ЛЦ3А').ok);
+  const room = rooms.createRoom(userOf('lc3a'), {
+    seats: 3, require30: false, password: 'секрет',
+  }).room;
+  // Лобби паркуется в меню без запроса к серверу; возврат идёт room.join
+  // без пароля, но место уже принадлежит этому игроку.
+  const back = rooms.joinRoom(userOf('lc3a'), room.code, '');
+  assert.ok(back.ok, back.reason);
+  assert.strictEqual(back.seat, 0);
+  rooms.leaveGame(userOf('lc3a'));
+});
+
+test('хост переходит к следующему живому игроку в лобби', () => {
+  assert.ok(accounts.register('lc4a', 'secret123', 'ЛЦ4А').ok);
+  assert.ok(accounts.register('lc4b', 'secret123', 'ЛЦ4Б').ok);
+  assert.ok(accounts.register('lc4c', 'secret123', 'ЛЦ4В').ok);
+  const room = rooms.createRoom(userOf('lc4a'), { seats: 4, require30: false }).room;
+  assert.ok(rooms.joinRoom(userOf('lc4b'), room.code, null).ok);
+  assert.ok(rooms.joinRoom(userOf('lc4c'), room.code, null).ok);
+  assert.strictEqual(room.filled(), 3);
+  assert.strictEqual(room.state, 'lobby', 'четвёртое место свободно — ждём');
+  rooms.onDisconnect(userOf('lc4a'));
+  assert.strictEqual(room.hostSeat, 1, 'хостом стал следующий занятый стул');
+  rooms.leaveGame(userOf('lc4b'));
+  rooms.leaveGame(userOf('lc4c'));
+});
+
+test('grace-отсчёт виден соперникам, а не только отключённому', () => {
+  assert.ok(accounts.register('lc5a', 'secret123', 'ЛЦ5А').ok);
+  assert.ok(accounts.register('lc5b', 'secret123', 'ЛЦ5Б').ok);
+  const hub = newHub();
+  const room = playingRoom('lc5a', 'lc5b');
+  const a = fakeSock(hub, room, 0, userOf('lc5a'));
+  fakeSock(hub, room, 1, userOf('lc5b'));
+  room.pauseFor(1);
+  a.msgs.length = 0;
+  hub.pushGameState(room, 0);
+  const stateMsg = a.msgs.find((m) => m.t === S2C.GAME_STATE);
+  assert.ok(stateMsg, 'состояние отправлено');
+  assert.ok(stateMsg.grace > 0, 'второй игрок видит, сколько ждать');
+  assert.ok(stateMsg.paused, 'партия помечена на паузе');
+  rooms.leaveGame(userOf('lc5a'));
+  rooms.leaveGame(userOf('lc5b'));
+  hub.stop();
+});
+
+
+test('удаление лобби уведомляет оставшегося игрока', () => {
+  assert.ok(accounts.register('lc6a', 'secret123', 'ЛЦ6А').ok);
+  assert.ok(accounts.register('lc6b', 'secret123', 'ЛЦ6Б').ok);
+  const hub = newHub();
+  const room = rooms.createRoom(userOf('lc6a'), { seats: 3, require30: false }).room;
+  assert.ok(rooms.joinRoom(userOf('lc6b'), room.code, null).ok);
+  const host = fakeSock(hub, room, 0, userOf('lc6a'));
+  fakeSock(hub, room, 1, userOf('lc6b'));
+  const prevDeleted = rooms.onRoomDeleted;
+  rooms.onRoomDeleted = (r) => hub.onRoomDeleted(r);
+  try {
+    rooms.onDisconnect(userOf('lc6b'));
+    assert.ok(!rooms.rooms.has(room.code), 'лобби с одним игроком удалено');
+    assert.ok(host.msgs.some((m) => m.t === S2C.ROOM_LEFT),
+      'оставшийся не должен застрять в удалённой комнате');
+  } finally {
+    rooms.onRoomDeleted = prevDeleted;
+  }
+  hub.stop();
+});
+
+test('последний ушедший после финала не оставляет комнату-зомби', () => {
+  assert.ok(accounts.register('lc7a', 'secret123', 'ЛЦ7А').ok);
+  assert.ok(accounts.register('lc7b', 'secret123', 'ЛЦ7Б').ok);
+  const room = playingRoom('lc7a', 'lc7b');
+  room.game.finished = true;
+  rooms.onDisconnect(userOf('lc7a'));
+  rooms.onDisconnect(userOf('lc7b'));
+  room.paused.get(0).deadline = Date.now() - 1;
+  room.paused.get(1).deadline = Date.now() - 1;
+  rooms.expireDisconnects();
+  assert.ok(!rooms.rooms.has(room.code), 'оконченная комната без людей удалена');
+  assert.ok(!rooms.byUser.has(userOf('lc7a').id));
+  assert.ok(!rooms.byUser.has(userOf('lc7b').id));
+});
+
 if (failures.length === 0) {
   console.log(`ALL ${passed} SERVER TESTS PASSED`);
   db.close();

@@ -166,7 +166,13 @@ class Hub {
     // не означает ухода из комнаты. Без проверки игрок, вернувшийся после
     // обрыва, терял комнату в момент возврата.
     if (ctx.superseded) return;
-    const room = this.rooms.onDisconnect(ctx.user);
+    // Место принадлежит конкретному сокету. Второе соединение под тем же
+    // аккаунтом (вход ради статистики, observer, вторая вкладка) не должно
+    // отвязывать настоящего игрока при закрытии.
+    if (!ctx.roomCode || ctx.seat < 0) return;
+    const bound = this.rooms.rooms.get(ctx.roomCode);
+    if (!bound || bound.sockets.get(ctx.seat) !== ctx.socket) return;
+    const room = this.rooms.onDisconnect(ctx.user, ctx.socket);
     log.info(`${ctx.user.nick} отключился${room ? ` (комната ${room.code})` : ''}`);
     if (room) {
       // Пауза (или выход в ожидание) уже гасит отсчёт хода — пересчитать
@@ -175,6 +181,56 @@ class Hub {
       this.maybeRunBots(room);
       this.broadcastRoom(room, null);
     }
+  }
+
+  /**
+   * Комната удалена сервером (последний игрок вышел, таймаут, финал).
+   * Оставшиеся клиенты не должны продолжать показывать несуществующее лобби
+   * или пытаться начать в нём партию.
+   */
+  onRoomDeleted(room) {
+    if (!room) return;
+    for (let seat = 0; seat < room.seats; seat += 1) {
+      const ctx = this.ctxOfSeat(room, seat);
+      if (!ctx) continue;
+      if (ctx.roomCode === room.code) {
+        ctx.roomCode = null;
+        ctx.seat = -1;
+      }
+      this.send(ctx, { t: S2C.ROOM_LEFT, soft: false });
+    }
+  }
+
+  /**
+   * Отвязать сокет от места: выход из аккаунта, удаление аккаунта,
+   * протухшая сессия. Без этого место остаётся «на связи» навсегда,
+   * потому что onClose уже не увидит ctx.user.
+   */
+  detachCtx(ctx) {
+    if (!ctx || !ctx.user) {
+      if (ctx) { ctx.roomCode = null; ctx.seat = -1; }
+      return null;
+    }
+    if (!ctx.roomCode || ctx.seat < 0) {
+      ctx.roomCode = null;
+      ctx.seat = -1;
+      return null;
+    }
+    const bound = this.rooms.rooms.get(ctx.roomCode);
+    if (!bound || bound.sockets.get(ctx.seat) !== ctx.socket) {
+      ctx.roomCode = null;
+      ctx.seat = -1;
+      return null;
+    }
+    const user = ctx.user;
+    ctx.roomCode = null;
+    ctx.seat = -1;
+    const room = this.rooms.onDisconnect(user, ctx.socket);
+    if (room) {
+      this.maybeRunBots(room);
+      this.broadcastRoom(room, null);
+    }
+    return room;
   }
 
   // ------------------------------------------------------------ сообщения
@@ -208,6 +264,7 @@ class Hub {
     // аутентифицированном сообщении: выход и смена пароля обязаны гасить
     // и уже открытый сокет, а не только будущие входы по токену.
     if (ctx.user && !this.accounts.sessionAlive(ctx.token)) {
+      this.detachCtx(ctx);
       ctx.user = null;
       ctx.token = null;
       this.reply(ctx, { t: S2C.AUTH_ERR, reason: 'Сессия недействительна' }, rid);
@@ -299,6 +356,13 @@ class Hub {
         // Наблюдатель: может ТОЛЬКО читать. Нужен для списка комнат с
         // чужого сервера — клиент спрашивает каждый сервер отдельной
         // короткой связью (у него одно основное соединение на свой сервер).
+        // Сокет, который уже держит место за столом, наблюдателем стать не
+        // может: иначе закрытие этой связи не отвяжет игрока и место
+        // останется «на связи» навсегда.
+        if (ctx.roomCode) {
+          this.reply(ctx, { t: S2C.GAME_ERROR, reason: 'Соединение уже занято партией' }, rid);
+          break;
+        }
         const r = this.accounts.resume(msg.token);
         if (!r.ok) { this.failAuth(ctx, r.reason, rid); break; }
         ctx.user = {
@@ -320,8 +384,10 @@ class Hub {
         // Отзыв должен уехать соседям сразу, а не ждать минутного gossip:
         // иначе токен ещё жил бы на другом сервере.
         this.cluster.push().catch(() => {});
+        this.detachCtx(ctx);
         ctx.user = null;
         ctx.token = null;
+        ctx.observer = false;
         this.reply(ctx, { t: S2C.AUTH_ERR, reason: 'Вы вышли' }, rid);
         break;
       }
@@ -331,10 +397,12 @@ class Hub {
         // клиент по ответу чистится сам и уходит в главное меню.
         const r = this.accounts.deleteAccount(ctx.user.id);
         if (!r.ok) { this.reply(ctx, { t: S2C.GAME_ERROR, reason: r.reason }, rid); break; }
+        this.detachCtx(ctx);
         this.reply(ctx, { t: S2C.ACCOUNT_DELETED }, rid);
         this.cluster.push().catch(() => {});
         ctx.user = null;
         ctx.token = null;
+        ctx.observer = false;
         break;
       }
       case C2S.CHANGE_PASSWORD: {
@@ -350,6 +418,18 @@ class Hub {
         const r = this.accounts.changeNick(ctx.user.account, msg.nick);
         if (!r.ok) { this.reply(ctx, { t: S2C.GAME_ERROR, reason: r.reason }, rid); break; }
         ctx.user.account = r.account;
+        ctx.user.nick = r.account.nick;
+        ctx.user.login = r.account.login;
+        // Смена имени должна сразу доехать до комнаты и партии, иначе
+        // соперники видят старый ник до перезахода.
+        const stuck = this.rooms.stuckRoom(ctx.user);
+        if (stuck) {
+          const rp = stuck.room.players[stuck.seat];
+          if (rp) rp.nick = r.account.nick;
+          const gp = stuck.room.game && stuck.room.game.players[stuck.seat];
+          if (gp) gp.name = r.account.nick;
+          this.broadcastRoom(stuck.room, null);
+        }
         this.cluster.push().catch(() => {});
         this.reply(ctx, { t: S2C.AUTH_OK, user: this.accounts.publicView(r.account) }, rid);
         break;
@@ -494,7 +574,15 @@ class Hub {
         ctx.roomCode = r.room.code;
         ctx.seat = r.seat;
         this.maybeRunBots(r.room);
-        this.pushGameState(r.room, r.seat, rid);
+        if (r.room.state === 'playing') {
+          this.pushGameState(r.room, r.seat, rid);
+        } else {
+          // Переподключение в лобби: отвечаем на тот же rid, иначе клиент
+          // ждёт GAME_STATE до таймаута, хотя комната уже найдена.
+          this.reply(ctx, {
+            t: S2C.ROOM_STATE, room: views.fullLobbyView(r.room, r.seat),
+          }, rid);
+        }
         this.broadcastRoom(r.room, r.seat);
         break;
       }
@@ -602,6 +690,11 @@ class Hub {
   }
 
   succeedAuth(ctx, r, notice, rid) {
+    // Повторный вход другим аккаунтом на том же сокете: старое место нельзя
+    // оставлять привязанным к этому сокету, иначе новый игрок получит
+    // чужую руку и комнату.
+    if (ctx.user && ctx.user.id !== r.account.login_ci) this.detachCtx(ctx);
+    ctx.observer = false;
     ctx.user = {
       id: r.account.login_ci,
       account: r.account,
@@ -717,7 +810,11 @@ class Hub {
       const rp = room.players[seat];
       const loginCi = rp && rp.userId ? String(rp.userId) : null;
       if (!loginCi) continue;
-      this.db.addResult(loginCi, seat === wseat);
+      try {
+        this.db.addResult(loginCi, seat === wseat);
+      } catch (e) {
+        log.error(`комната ${room.code}: статистика места ${seat} не записана: ${e.message}`);
+      }
     }
     // Статистика должна разъехаться сразу, а не ждать минутный gossip.
     this.cluster.push().catch(() => {});
@@ -838,7 +935,10 @@ class Hub {
     room.turnDeadlineMs = null;
     const g = room.game;
     const seat = g.current;
-    if (!g.players[seat]) return;
+    if (!g.players[seat]) {
+      this.maybeRunBots(room);
+      return;
+    }
     // Дедлайн застал готовый стол: игрок разложил валидный черновик, но
     // не успел нажать «Продолжить». Принимаем его как ход — так честнее,
     // чем молча брать из колоды поверх готовой выкладки. Невалидный
@@ -873,6 +973,9 @@ class Hub {
     } catch (e) {
       log.error(`комната ${room.code}: авто-ход упал: ${e.stack || e.message}`);
       try { g.rollback(); } catch (_) { /* транзакции могло не быть */ }
+      // Дедлайн уже погашен: без перепланирования комната зависла бы до
+      // следующего действия игрока.
+      try { this.maybeRunBots(room); } catch (_) { /* комната могла исчезнуть */ }
       return;
     }
     const ctx = this.ctxOfSeat(room, seat);
@@ -1046,6 +1149,12 @@ class Hub {
 
   pushGameState(room, seat, rid) {
     if (room.state !== 'playing') { this.broadcastRoom(room, null); return; }
+    // Ждут переподключения все: отсчёт grace нужен не только «своему»
+    // месту (его сокета сейчас нет), а соперникам, которые видят паузу.
+    let grace = 0;
+    for (const pausedSeat of room.paused.keys()) {
+      grace = Math.max(grace, room.graceRemaining(pausedSeat));
+    }
     const seats = seat >= 0 ? [seat] : room.players.map((_, i) => i);
     for (const s of seats) {
       const ctx = this.ctxOfSeat(room, s);
@@ -1053,7 +1162,7 @@ class Hub {
       this.send(ctx, {
         t: S2C.GAME_STATE,
         state: views.gameView(room, s),
-        grace: s >= 0 && room.paused.has(s) ? room.graceRemaining(s) : 0,
+        grace,
         paused: room.isPaused(),
         waiting: !!room.waiting,
       }, rid);

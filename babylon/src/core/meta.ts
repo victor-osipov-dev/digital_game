@@ -137,6 +137,15 @@ export function yesterdayKey(): string {
   return dayKey(d);
 }
 
+/** Соседний день для явной даты вида YYYY-MM-DD (без зависимости от «сейчас»). */
+function dayKeyOffset(day: string, delta: number): string {
+  const parts = day.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return day;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  d.setDate(d.getDate() + delta);
+  return dayKey(d);
+}
+
 /** ISO-неделя: счётчик побед обнуляется при смене недели. */
 export function weekKey(): string {
   const d = new Date();
@@ -169,13 +178,12 @@ export function dailyRewardedToday(): boolean {
 }
 
 /** Награда за завершённую ежедневную партию — один раз в день. */
-export function claimDailyReward(): number {
+export function claimDailyReward(day: string = dayKey()): number {
   const s = loadSettings();
-  const today = dayKey();
-  if (s.daily_last === today) return 0;
-  const streak = s.daily_last === yesterdayKey() ? s.daily_streak + 1 : 1;
+  if (s.daily_last === day) return 0;
+  const streak = s.daily_last === dayKeyOffset(day, -1) ? s.daily_streak + 1 : 1;
   const bonus = 60 + Math.min(5, streak - 1) * 20;
-  s.daily_last = today;
+  s.daily_last = day;
   s.daily_streak = streak;
   s.coins += bonus;
   saveSettings({});
@@ -199,12 +207,11 @@ export function dailyStarsToday(): number {
 }
 
 /** Сохранить лучший результат дня; возвращает обновлённый рекорд. */
-export function recordDailyStars(stars: number): number {
+export function recordDailyStars(stars: number, day: string = dayKey()): number {
   const best = Math.max(0, Math.min(3, Math.round(stars)));
   const s = loadSettings();
-  const today = dayKey();
-  if (s.daily_stars_day !== today || best > s.daily_stars) {
-    saveSettings({ daily_stars_day: today, daily_stars: best });
+  if (s.daily_stars_day !== day || best > s.daily_stars) {
+    saveSettings({ daily_stars_day: day, daily_stars: best });
     return best;
   }
   return s.daily_stars;
@@ -274,8 +281,7 @@ export function claimCheckin(): { coins: number; streak: number; unlocked: Achie
 }
 
 /** Сид ежедневного расклада: одинаковый у всех игроков в этот день. */
-export function dailySeed(): number {
-  const key = dayKey();
+export function dailySeed(key: string = dayKey()): number {
   let h = 2166136261;
   for (let i = 0; i < key.length; i += 1) {
     h ^= key.charCodeAt(i);

@@ -102,11 +102,19 @@ async function main(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       platform.gameplayStop();
+      app.pauseGame();
       flushProgress();
-    } else if (app.isPlaying()) platform.gameplayStart();
+    } else {
+      app.resumeGame();
+      if (app.isPlaying()) platform.gameplayStart();
+    }
   });
-  window.addEventListener('blur', () => platform.gameplayStop());
+  window.addEventListener('blur', () => {
+    app.pauseGame();
+    platform.gameplayStop();
+  });
   window.addEventListener('focus', () => {
+    app.resumeGame();
     if (app.isPlaying()) platform.gameplayStart();
   });
   window.addEventListener('beforeunload', () => flushProgress());
@@ -116,11 +124,13 @@ async function main(): Promise<void> {
   // сворачивании вкладки. На паузе глушим звук и сохраняем прогресс.
   platform.onPause(() => {
     setAdMuted(true);
+    app.pauseGame();
     flushProgress();
     platform.gameplayStop();
   });
   platform.onResume(() => {
     setAdMuted(false);
+    app.resumeGame();
     if (app.isPlaying()) platform.gameplayStart();
   });
 

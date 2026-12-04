@@ -22,7 +22,7 @@ import {
 } from '../core/settings';
 import { GameState, GsRow, MatchMode } from '../core/game_state';
 import { LEVEL_IMPOSSIBLE, TurnPlanner } from '../core/turn_planner';
-import { AchievementDef, DAILY_BOT_LEVEL, botCharacterFor, claimDailyReward, onGameEnd, addCoins, unlockAchievement, recordDailyStars } from '../core/meta';
+import { AchievementDef, DAILY_BOT_LEVEL, botCharacterFor, claimDailyReward, dayKey, onGameEnd, addCoins, unlockAchievement, recordDailyStars } from '../core/meta';
 import { dailyModifierById, dailyStarsFor } from '../core/daily';
 import { TileFace } from '../core/tile';
 import { validateRow } from '../core/rules';
@@ -321,11 +321,16 @@ export class OfflineGame {
   // Режим и мета текущей партии.
   private matchMode: MatchMode = 'classic';
   private dailyGame = false;
+  // Дата ежедневного вызова, зафиксированная на старте: полночь посреди
+  // партии не должна переписать награду на следующий день.
+  private dailyDay = '';
   private startedAt = 0;
   private matchTimer: ReturnType<typeof setInterval> | null = null;
   private matchLeft = 0;
   private timeBonusMs = 0;
   private lastMinute = false;
+  // Когда локальный отсчёт «на время» поставлен на паузу (0 — идёт).
+  private clockPausedAt = 0;
   private modeFlashUntil = 0;
   private modePill: Container | null = null;
   private modeLab: TextBlock | null = null;
@@ -455,6 +460,11 @@ export class OfflineGame {
     root.addControl(this.popups);
 
     if (this.running) this.refresh();
+    // Пересборка (смена масштаба/языка) не должна оставлять финальный стол
+    // без выхода к итогам: возвращаем плавающую кнопку «Результат».
+    else if (this.state?.finished) this.showResultChip();
+    // Панель ожидания/grace тоже жила в старом дереве — возвращаем её.
+    if (this.onlineMode && this.lastWaitEnv) this.applyWaitState(this.lastWaitEnv);
   }
 
   private buildTopbar(col: StackPanel): void {
@@ -1051,12 +1061,16 @@ export class OfflineGame {
     this.toastHost = toastHost;
   }
 
-  startGame(state: GameState, opts: { daily?: boolean } = {}): void {
+  startGame(state: GameState, opts: { daily?: boolean; dailyDay?: string } = {}): void {
     this.state = state;
     this.running = true;
     this.matchMode = state.mode;
     this.dailyGame = opts.daily === true || state.mode === 'daily';
+    // В обычных партиях дата не нужна; в ежедневной — это день старта.
+    this.dailyDay = this.dailyGame ? (opts.dailyDay || dayKey()) : '';
     this.startedAt = Date.now();
+    this.clockPausedAt = 0;
+    this.sending = false;
     this.maxTurnTiles = 0;
     this.usedJoker = false;
     this.rewardCoins = 0;
@@ -1121,14 +1135,39 @@ export class OfflineGame {
     }
   }
 
+  /**
+   * Остановить локальные часы режима «на время» (свёрнутая вкладка, реклама).
+   * Сетевую партию не трогаем: её таймер идёт на сервере.
+   */
+  pauseClock(): void {
+    if (!this.running || !this.state || this.state.finished || this.onlineMode
+      || this.matchMode !== 'timed' || this.clockPausedAt !== 0) return;
+    this.clockPausedAt = Date.now();
+    this.stopMatchTimer();
+  }
+
+  /** Вернуться к игре: сдвигаем старт на длительность паузы, часы идут дальше. */
+  resumeClock(): void {
+    if (this.clockPausedAt === 0) return;
+    const pausedMs = Math.max(0, Date.now() - this.clockPausedAt);
+    this.clockPausedAt = 0;
+    if (!this.running || !this.state || this.state.finished || this.onlineMode
+      || this.matchMode !== 'timed') return;
+    this.startedAt += pausedMs;
+    this.startMatchTimer();
+    this.tickMatchTimer();
+  }
+
   private tickMatchTimer(): void {
     if (!this.running || !this.state || this.state.finished) {
       this.stopMatchTimer();
       return;
     }
+    if (this.clockPausedAt !== 0) return;
     const total = OfflineGame.TIMED_SECONDS + Math.floor(this.timeBonusMs / 1000);
     this.matchLeft = Math.max(0, total - Math.floor((Date.now() - this.startedAt) / 1000));
-    if (this.matchLeft <= 60) this.lastMinute = true;
+    // Бонус за ход может вернуть время выше минуты: множитель снова x1.
+    this.lastMinute = this.matchLeft <= 60;
     this.state.scoreMultiplier = this.lastMinute ? 2 : 1;
     this.updateModePill();
     if (this.matchLeft <= 0) {
@@ -1160,7 +1199,11 @@ export class OfflineGame {
       this.modePill.isVisible = true;
       if (x2) color = SKIN.gold;
     } else if (this.matchMode === 'quick') {
-      const seat = this.localStatsHumanSeat >= 0 ? this.localStatsHumanSeat : 0;
+      // В hot-seat у каждого свой счётчик серии: показываем множитель того,
+      // кто ходит сейчас, а не всегда первого места.
+      const seat = this.localStatsHumanSeat >= 0
+        ? this.localStatsHumanSeat
+        : (this.state?.handSeat() ?? 0);
       const mult = this.state?.comboMultiplier(seat) ?? 1;
       const label = mult > 1 ? ` · x${mult % 1 === 0 ? mult : mult.toFixed(1)}` : '';
       this.modeLab.text = t('До %d очков', this.state?.target ?? 100) + label;
@@ -1215,12 +1258,16 @@ export class OfflineGame {
   // сервер подтверждает их (commit) либо отклоняет (GAME_ERROR).
   applyOnlineView(env: GameEnvelope): void {
     this.onlineMode = true;
+    const view = env.state;
+    // Повтор финального состояния не должен перезапускать матч и обнулять
+    // награды. Новую партию после финала в той же комнате разрешаем.
+    if (this.state && this.state.finished && view.finished
+      && this.roomCode === view.code) return;
     // Серверное состояние может прийти пока палец держит фишку. Старый
     // источник нельзя оставлять в отсоединённом дереве во время refresh.
     if (this.dragData) this.cancelActiveDrag();
     // Сервер подтвердил ход — старая подсветка подсказки уже неактуальна.
     this.hintTileIds.clear();
-    const view = env.state;
     const continuing = this.running && !!this.state && !this.state.finished
       && this.roomCode === view.code;
     const prev = continuing ? this.state : null;
@@ -2107,7 +2154,7 @@ export class OfflineGame {
     const expire = (): void => {
       this.draftExpireTimer = 0;
       // автор замолчал: вернуть последний подтверждённый стол
-      if (!this.state || this.state.finished || this.state.myTurn()) return;
+      if (!this.running || !this.state || this.state.finished || this.state.myTurn()) return;
       // не рвём чужой полёт пересборкой стола — проверим через секунду
       if (this.flightActive || this.presentBusy) {
         this.draftExpireTimer = window.setTimeout(expire, 1000);
@@ -2233,6 +2280,7 @@ export class OfflineGame {
     try {
       const env = await api.rejoin();
       this.stopRejoinLoop();
+      if (!this.running) return;
       this.applyOnlineView(env);
       this.toast(t('Вернулись в партию'));
     } catch {
@@ -2495,6 +2543,11 @@ export class OfflineGame {
     this.stopDraftResend();
     this.stopGraceCountdown();
     this.stopMatchTimer();
+    this.clockPausedAt = 0;
+    if (this.draftExpireTimer) {
+      window.clearTimeout(this.draftExpireTimer);
+      this.draftExpireTimer = 0;
+    }
     if (this.flashTimer) {
       window.clearTimeout(this.flashTimer);
       this.flashTimer = 0;
@@ -2518,39 +2571,55 @@ export class OfflineGame {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = 0;
     }
+    this.sending = false;
     this.hintTileIds.clear();
   }
 
   // Сетевые ходы: ответ — новый GAME_STATE. Пока запрос в полёте,
   // взаимодействие заблокировано (game.gd _sending).
   private async doDrawOnline(): Promise<void> {
+    if (this.sending) return;
     this.sending = true;
+    this.updateActionRow();
     try {
-      this.applyOnlineView(await this.host.gameApi().draw());
+      const env = await this.host.gameApi().draw();
+      if (!this.running) return;
+      this.applyOnlineView(env);
     } catch (e) {
       this.sending = false;
-      this.toast((e as Error).message);
+      this.updateActionRow();
+      if (this.running) this.toast((e as Error).message);
     }
   }
 
   private async doSkipOnline(): Promise<void> {
+    if (this.sending) return;
     this.sending = true;
+    this.updateActionRow();
     try {
-      this.applyOnlineView(await this.host.gameApi().skip());
+      const env = await this.host.gameApi().skip();
+      if (!this.running) return;
+      this.applyOnlineView(env);
     } catch (e) {
       this.sending = false;
-      this.toast((e as Error).message);
+      this.updateActionRow();
+      if (this.running) this.toast((e as Error).message);
     }
   }
 
   private async doCommitOnline(): Promise<void> {
+    if (this.sending) return;
     this.sending = true;
+    this.updateActionRow();
     try {
       const rows = this.state ? this.state.setTableRows() : [];
-      this.applyOnlineView(await this.host.gameApi().commitSetTable(rows));
+      const env = await this.host.gameApi().commitSetTable(rows);
+      if (!this.running) return;
+      this.applyOnlineView(env);
     } catch (e) {
       this.sending = false;
-      this.toast((e as Error).message);
+      this.updateActionRow();
+      if (this.running) this.toast((e as Error).message);
     }
   }
 
@@ -2690,7 +2759,10 @@ export class OfflineGame {
     this.recordResult();
     this.reportPlatformWins();
     platform.gameplayStop();
-    // Звук итога: победная/проигрышная фраза (для сетевой партии — по своему месту).
+    this.running = false;
+    this.stopTimers();
+    // Звуковой итог ровно один раз: в hot-seat своего места нет, но победил
+    // человек — это победа, а не одновременные «win» и «lose».
     try {
       const me = this.state && this.state.local_seat >= 0
         ? this.state.local_seat
@@ -2700,10 +2772,6 @@ export class OfflineGame {
     } catch {
       /* звук не критичен */
     }
-    this.running = false;
-    this.stopTimers();
-    // Звуковой итог партии: победа живого игрока или поражение.
-    play(this.state && this.state.winner === this.localStatsHumanSeat ? 'win' : 'lose');
     const { overlay } = modalOverlay(this.popups, 'win', { alpha: 0.9, zIndex: 850 });
     const winW = Math.max(160, Math.floor(viewWidth() * 0.86));
     const winScrollH = Math.max(120, viewHeight() - 24);
@@ -3842,10 +3910,12 @@ export class OfflineGame {
         t('Посмотреть рекламу и получить подсказку?'),
         t('Смотреть'),
         () => {
+          // Реклама — логическая пауза: в режиме «на время» секунды не горят.
+          this.pauseClock();
           void platform.showRewarded().then((ok) => {
             if (ok) this.giveHint(false);
             else this.toast(t('Не удалось показать рекламу'));
-          });
+          }).finally(() => this.resumeClock());
         },
       );
       return;
@@ -4040,7 +4110,7 @@ export class OfflineGame {
   }
 
   private onDeckButton(): void {
-    if (!this.state || this.state.finished || this.currentPlayerIsBot()) return;
+    if (!this.state || this.state.finished || this.currentPlayerIsBot() || this.sending) return;
     if (this.state.turn_placed.length > 0) {
       this.toast(t('Нельзя брать из колоды после выкладки'));
       return;
@@ -4095,7 +4165,7 @@ export class OfflineGame {
   }
 
   private onMainButton(): void {
-    if (!this.state || this.state.finished || !this.running) return;
+    if (!this.state || this.state.finished || !this.running || this.sending) return;
     if (this.currentPlayerIsBot()) return;
     if (this.state.turn_placed.length > 0) this.doEndTurn();
     // В соло-раскладке добрать нечего: пока ничего не выложено, кнопка
@@ -4170,7 +4240,7 @@ export class OfflineGame {
         usedHint: this.hintsUsed.size > 0,
         maxTurnTiles: this.maxTurnTiles,
       });
-      recordDailyStars(this.dailyStars);
+      recordDailyStars(this.dailyStars, this.dailyDay || dayKey());
     }
     // Playgama 2.x: сообщение о завершении партии (level_completed/failed).
     platform.levelCompleted(won);
@@ -4184,7 +4254,7 @@ export class OfflineGame {
       maxTurnTiles: this.maxTurnTiles,
     };
     const res = onGameEnd(info);
-    const daily = this.dailyGame ? claimDailyReward() : 0;
+    const daily = this.dailyGame ? claimDailyReward(this.dailyDay || dayKey()) : 0;
     this.rewardCoins = res.coins + daily;
     this.rewardUnlocked = res.unlocked;
   }
