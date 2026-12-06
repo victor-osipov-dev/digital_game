@@ -35,6 +35,8 @@ import {
   mkButton,
   mkLabel,
   modalOverlay,
+  NEUTRAL,
+  NEUTRAL_BUTTON,
   popupList,
   rethemeButton,
   setButtonLabel,
@@ -59,24 +61,25 @@ import { showDomToast } from './dom_toast';
 //  - баннер «вы всё ещё в комнате» (pending_room) не портирован:
 //    протокол не сообщает о чужой комнате после reconnect;
 //  - «Удалить аккаунт» — Android-only в оригинале, здесь нет.
-const GOLD = SKIN.gold;
+const GOLD = NEUTRAL.accent;
 const NOTE = 'rgba(255,255,255,0.7)';
-const WARN = '#FF8A80';
+const WARN = '#E08A80';
 const WHITE90 = 'rgba(255,255,255,0.9)';
 const WHITE85 = 'rgba(255,255,255,0.85)';
 const GREY_THEME: ButtonTheme = {
-  bg: '#102B1C', hover: '#173A27', press: '#0A2014', border: '#2E6B45',
+  bg: NEUTRAL.card, hover: NEUTRAL.cardActive, press: NEUTRAL.overlay, border: NEUTRAL.border,
 };
 const TAB_ACTIVE: ButtonTheme = {
-  bg: '#1D5634', hover: '#256A41', press: '#154329', border: '#7CE68E',
+  bg: NEUTRAL.cardActive, hover: NEUTRAL.cardHover, press: NEUTRAL.card, border: 'rgba(199,178,131,0.6)',
 };
-// Формы комнаты: светлее фон, золотые рамки и подписи, светлая зелёная
-// главная кнопка — по мотивам светлого варианта оформления.
+// Формы комнаты: графитовые карточки и поля, приглушённая латунь в подписях
+// и спокойная зелёная главная кнопка — та же нейтральная гамма, что и в
+// настройках партии.
 const FORM_FIELD_THEME: ButtonTheme = {
-  bg: '#0C2B1A', hover: '#143C26', press: '#082113', border: '#7F6A35',
+  bg: NEUTRAL.field, hover: NEUTRAL.fieldFocus, press: NEUTRAL.overlay, border: NEUTRAL.borderStrong,
 };
 const FORM_CTA_THEME: ButtonTheme = {
-  bg: '#36C95C', hover: '#45DB6C', press: '#2AA848', border: '#9DFFB2',
+  bg: NEUTRAL.action, hover: NEUTRAL.actionHover, press: NEUTRAL.actionPress, border: NEUTRAL.actionBorder,
 };
 
 const ROOMS_PAGE_SIZE = 5;
@@ -127,11 +130,11 @@ function mkField(placeholder: string, opts: { secret?: boolean; width?: number |
     ? (typeof opts.width === 'number' ? px(opts.width) : opts.width)
     : '100%';
   e.color = SKIN.text;
-  e.background = '#242B38';
+  e.background = NEUTRAL.field;
   e.thickness = 1;
   e.fontSize = fs(15);
-  e.textHighlightColor = '#37578C';
-  e.focusedBackground = '#2A3240';
+  e.textHighlightColor = 'rgba(199,178,131,0.28)';
+  e.focusedBackground = NEUTRAL.fieldFocus;
   // Маскировки пароля в @babylonjs/gui нет: как и в 3D-экране поля,
   // пароль вводится открытым текстом, ограничиваем только ширину.
   if (opts.secret) e.maxWidth = '480px';
@@ -185,12 +188,12 @@ function textTruncate(text: string, fontSize: number, avail: number): string {
   return `${out}…`;
 }
 
-// Места 1–3 — цвета медалей, своя строка — синим (_rank_color-порт).
+// Места 1–3 — цвета медалей, своя строка — спокойным голубым (_rank_color-порт).
 function rankColor(rank: number, mine: boolean): string {
-  if (mine) return '#90CAF9';
-  if (rank === 1) return '#FFD54F';
-  if (rank === 2) return '#C0C0C0';
-  if (rank === 3) return '#CD7F32';
+  if (mine) return '#A7B8CC';
+  if (rank === 1) return '#D9C38C';
+  if (rank === 2) return '#BFC3C9';
+  if (rank === 3) return '#B08A62';
   return 'rgba(255,255,255,0.55)';
 }
 
@@ -353,7 +356,7 @@ export class OnlineLobby {
     this.backBtnW = 46;
     const backBtn = mkButton('←', {
       height: 46, width: this.backBtnW, fontSize: fs(20), corner: 12,
-      theme: { bg: '#12231A', hover: '#1C3526', press: '#0C1811', border: '#FFFFFF2A' },
+      theme: { bg: '#20242B', hover: '#2A2F38', press: '#14171C', border: 'rgba(255,255,255,0.2)' },
     });
     backBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     backBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
@@ -393,7 +396,7 @@ export class OnlineLobby {
     statusRow.top = px(50);
     head.addControl(statusRow);
 
-    const serverIcon = new GuiImage('onlServerIcon', menuIconTexture('server', '#9FB8AA', 40));
+    const serverIcon = new GuiImage('onlServerIcon', menuIconTexture('server', '#A7AFBA', 40));
     serverIcon.width = px(18);
     serverIcon.height = px(18);
     serverIcon.stretch = GuiImage.STRETCH_FILL;
@@ -408,7 +411,7 @@ export class OnlineLobby {
     this.statusLab.isHitTestVisible = false;
     statusRow.addControl(this.statusLab);
 
-    const signal = new GuiImage('onlSignal', menuIconTexture('stats', '#43D764', 40));
+    const signal = new GuiImage('onlSignal', menuIconTexture('stats', '#8FBF9F', 40));
     signal.width = px(16);
     signal.height = px(16);
     signal.stretch = GuiImage.STRETCH_FILL;
@@ -419,7 +422,7 @@ export class OnlineLobby {
     // Лёгкий силуэт геймпада в шапке: только на широких экранах, чтобы не
     // задевать заголовок при крупном тексте.
     if (this.avail >= 430) {
-      const pad = new GuiImage('onlGamepad', menuIconTexture('gamepad', '#6FE08A', 64));
+      const pad = new GuiImage('onlGamepad', menuIconTexture('gamepad', '#B9C2CD', 64));
       pad.width = px(56);
       pad.height = px(56);
       pad.stretch = GuiImage.STRETCH_FILL;
@@ -533,8 +536,8 @@ export class OnlineLobby {
     const innerW = Math.max(160, this.avail - pad * 2);
     const cardH = 236;
     const card = softPanel({
-      bg: '#0B1912E6',
-      border: '#FFD54F55',
+      bg: '#191C22E6',
+      border: 'rgba(255,255,255,0.16)',
       thickness: 1,
       corner: 18,
       height: cardH,
@@ -567,11 +570,11 @@ export class OnlineLobby {
     const fieldTop = 62;
     this.nickEdit = mkField(t('Имя в игре'), { width: innerW });
     this.nickEdit.height = px(52);
-    this.nickEdit.background = '#101C15';
-    this.nickEdit.focusedBackground = '#16271D';
+    this.nickEdit.background = '#12151A';
+    this.nickEdit.focusedBackground = '#191D24';
     this.nickEdit.fontSize = fs(16);
     this.nickEdit.thickness = 1;
-    this.nickEdit.placeholderColor = '#8FA69A';
+    this.nickEdit.placeholderColor = '#8C95A1';
     this.nickEdit.margin = '40px';
     this.nickEdit.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     this.nickEdit.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
@@ -580,7 +583,7 @@ export class OnlineLobby {
     setInputMaxLength(this.nickEdit, MAX_NAME_LEN);
     card.root.addControl(this.nickEdit);
 
-    const person = new GuiImage('onlAuthPerson', menuIconTexture('person', '#93A99C', 40));
+    const person = new GuiImage('onlAuthPerson', menuIconTexture('person', '#A0A9B5', 40));
     person.width = px(20);
     person.height = px(20);
     person.stretch = GuiImage.STRETCH_FILL;
@@ -609,7 +612,7 @@ export class OnlineLobby {
     });
     card.root.addControl(clear);
     const clearX = mkLabel('×', {
-      fontSize: fs(18), color: '#DCE8DF', width: px(26), height: px(26),
+      fontSize: fs(18), color: '#C6CDD6', width: px(26), height: px(26),
       align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
     });
     clearX.isHitTestVisible = false;
@@ -623,7 +626,7 @@ export class OnlineLobby {
       fontSize: loginFont,
       corner: 14,
       theme: {
-        bg: '#2FA84E', hover: '#39BE5C', press: '#21833C', border: '#7CE68E',
+        bg: '#3C6E57', hover: '#487F65', press: '#305944', border: 'rgba(163,206,182,0.42)',
       },
       onClick: () => void this.doGuestLogin(),
     });
@@ -698,15 +701,15 @@ export class OnlineLobby {
     this.nickEdit = mkField(t('Имя в игре'));
     this.nickEdit.isVisible = false;
     this.nickEdit.height = px(52);
-    this.nickEdit.background = '#101C15';
-    this.nickEdit.focusedBackground = '#16271D';
-    this.nickEdit.placeholderColor = '#8FA69A';
+    this.nickEdit.background = '#12151A';
+    this.nickEdit.focusedBackground = '#191D24';
+    this.nickEdit.placeholderColor = '#8C95A1';
     setInputMaxLength(this.nickEdit, MAX_NAME_LEN);
     page.addControl(this.nickEdit);
 
     this.loginBtn = mkButton(t('Войти'), {
       height: 56, fontSize: fs(20), corner: 14,
-      theme: { bg: '#2FA84E', hover: '#39BE5C', press: '#21833C', border: '#7CE68E' },
+      theme: { bg: '#3C6E57', hover: '#487F65', press: '#305944', border: 'rgba(163,206,182,0.42)' },
       onClick: () => void this.doGuestLogin(),
     });
     this.loginBtn.width = '100%';
@@ -736,8 +739,8 @@ export class OnlineLobby {
     const pendingFill = new Rectangle('pendingFill');
     pendingFill.cornerRadius = 10;
     pendingFill.thickness = 2;
-    pendingFill.color = SKIN.gold;
-    pendingFill.background = '#FFD54F14';
+    pendingFill.color = NEUTRAL.accent;
+    pendingFill.background = 'rgba(199,178,131,0.14)';
     pendingFill.width = '100%';
     pendingFill.height = '100%';
     pendingFill.isHitTestVisible = false;
@@ -763,7 +766,7 @@ export class OnlineLobby {
 
     const playLabel = t('Играть по сети');
     const playFont = fsCapped(20, 1);
-    this.playBtn = accentButton(playLabel, BUTTON_STYLE.green, 58, playFont);
+    this.playBtn = accentButton(playLabel, NEUTRAL_BUTTON.action, 58, playFont);
     this.playBtn.textBlock!.fontWeight = 'bold';
     this.playBtn.onPointerUpObservable.add(() => void this.doQuick());
     page.addControl(this.playBtn);
@@ -798,7 +801,7 @@ export class OnlineLobby {
     this.boardBtn.onPointerUpObservable.add(() => void this.openBoard());
     page.addControl(this.boardBtn);
     const boardTextW = measureTextWidth(boardLabel, fsCapped(15, 1));
-    const trophy = new GuiImage('onlBoardTrophy', menuIconTexture('trophy', '#D9E4DD', 48));
+    const trophy = new GuiImage('onlBoardTrophy', menuIconTexture('trophy', '#BFC7D1', 48));
     trophy.width = px(20);
     trophy.height = px(20);
     trophy.stretch = GuiImage.STRETCH_FILL;
@@ -851,21 +854,21 @@ export class OnlineLobby {
         Math.ceil(estimateWrappedTextHeight(wrapped, formInnerW, formLabelFont)),
       );
       const ctl = mkLabel(wrapped, {
-        fontSize: formLabelFont, color: '#EAD9A6', width: formInnerW, height: h,
+        fontSize: formLabelFont, color: '#BDB49C', width: formInnerW, height: h,
         align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
       });
       ctl.isHitTestVisible = false;
       return { ctl, h };
     };
 
-    // Поле в тёмно-зелёной рамке: сам InputText без собственного фона,
+    // Поле в графитовой рамке: сам InputText без собственного фона,
     // чтобы подсветка фокуса была общей с карточкой.
     const fieldShell = (
       placeholder: string,
       secret = false,
     ): { root: Container; input: InputText; h: number } => {
       const shell = softPanel({
-        bg: '#0C2B1A', border: '#7F6A35', thickness: 1, corner: 12,
+        bg: '#12151A', border: 'rgba(255,255,255,0.16)', thickness: 1, corner: 12,
       });
       shell.root.width = '100%';
       shell.root.height = px(formFieldH);
@@ -873,19 +876,19 @@ export class OnlineLobby {
       input.width = '100%';
       input.height = px(formFieldH);
       input.fontSize = formFieldFont;
-      input.color = '#FFF6DC';
-      input.placeholderColor = '#94A894';
+      input.color = '#EDEFF3';
+      input.placeholderColor = '#8C95A1';
       input.background = '';
       input.focusedBackground = '';
       input.thickness = 0;
       shell.root.addControl(input);
       input.onFocusObservable.add(() => {
-        shell.fill.color = '#F2D36B';
-        shell.fill.background = '#123B25';
+        shell.fill.color = '#C7B283';
+        shell.fill.background = '#191D24';
       });
       input.onBlurObservable.add(() => {
-        shell.fill.color = '#7F6A35';
-        shell.fill.background = '#0C2B1A';
+        shell.fill.color = 'rgba(255,255,255,0.16)';
+        shell.fill.background = '#12151A';
       });
       return { root: shell.root, input, h: formFieldH };
     };
@@ -907,7 +910,7 @@ export class OnlineLobby {
 
     const makeCard = (): { card: ReturnType<typeof softPanel>; body: StackPanel } => {
       const card = softPanel({
-        bg: '#123B26F2', border: '#D9B44A', thickness: 1, corner: 16,
+        bg: '#1F232BF2', border: 'rgba(255,255,255,0.14)', thickness: 1, corner: 16,
       });
       card.root.width = '100%';
       const body = new StackPanel('formCardBody');
@@ -943,10 +946,10 @@ export class OnlineLobby {
       iconBox.height = px(44);
       iconBox.cornerRadius = 22;
       iconBox.thickness = 1;
-      iconBox.color = '#D9B44A';
-      iconBox.background = '#0B2A1A';
+      iconBox.color = '#C7B283';
+      iconBox.background = '#12151A';
       iconBox.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-      const img = new GuiImage('formHeadImg', menuIconTexture(icon, '#F2C94C', 64));
+      const img = new GuiImage('formHeadImg', menuIconTexture(icon, '#C7B283', 64));
       img.width = px(24);
       img.height = px(24);
       img.stretch = GuiImage.STRETCH_FILL;
@@ -960,7 +963,7 @@ export class OnlineLobby {
       const titleFont = fitTextFontSize(title, textW, fs(18), 14, true);
       const titleH = Math.ceil(titleFont * 1.3);
       const titleLab = mkLabel(title, {
-        fontSize: titleFont, color: '#F2C94C', width: textW, height: titleH,
+        fontSize: titleFont, color: '#C7B283', width: textW, height: titleH,
         align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
       });
       titleLab.fontWeight = 'bold';
@@ -1033,6 +1036,7 @@ export class OnlineLobby {
       const chk = checkboxRow(t('Первый ход: от 30'), this.require30, {
         height: Math.max(38, Math.ceil(fs(15) * 1.6)),
         fontSize: formFieldFont,
+        color: NEUTRAL.accent,
         onChange: (v) => { this.require30 = v; },
       });
       chk.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
@@ -1097,7 +1101,7 @@ export class OnlineLobby {
     this.refreshBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
     this.refreshBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
     this.refreshBtn.onPointerUpObservable.add(() => { void this.refreshRooms(false); });
-    this.roomsSpinner = new GuiImage('roomsSpinner', spinnerTexture('#5BDB7A', 48));
+    this.roomsSpinner = new GuiImage('roomsSpinner', spinnerTexture('#9AA3AF', 48));
     this.roomsSpinner.width = px(22);
     this.roomsSpinner.height = px(22);
     this.roomsSpinner.stretch = GuiImage.STRETCH_FILL;
@@ -1201,7 +1205,7 @@ export class OnlineLobby {
     // Иконка слева от подписи, если вместе с ней текст ещё помещается.
     if (icon && measureTextWidth(label, font) + 46 <= w) {
       const textW = measureTextWidth(label, font);
-      const img = new GuiImage(`onlTabIcon`, menuIconTexture(icon, '#D9E4DD', 48));
+      const img = new GuiImage(`onlTabIcon`, menuIconTexture(icon, '#BFC7D1', 48));
       img.width = px(19);
       img.height = px(19);
       img.stretch = GuiImage.STRETCH_FILL;
@@ -1240,8 +1244,8 @@ export class OnlineLobby {
 
     const pad = 14;
     const card = softPanel({
-      bg: '#0D2015EE',
-      border: '#FFD54F',
+      bg: '#1B1F26EE',
+      border: 'rgba(199,178,131,0.45)',
       thickness: 2,
       corner: 20,
       height: 154,
@@ -1255,8 +1259,8 @@ export class OnlineLobby {
     peopleCircle.height = px(66);
     peopleCircle.cornerRadius = 33;
     peopleCircle.thickness = 1;
-    peopleCircle.color = '#FFD54F66';
-    peopleCircle.background = '#1B2E1B';
+    peopleCircle.color = 'rgba(199,178,131,0.4)';
+    peopleCircle.background = '#20242B';
     peopleCircle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     peopleCircle.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     peopleCircle.left = px(pad);
@@ -1264,7 +1268,7 @@ export class OnlineLobby {
     peopleCircle.isHitTestVisible = false;
     this.lobbyPeopleCircle = peopleCircle;
     card.root.addControl(peopleCircle);
-    const peopleIcon = new GuiImage('onlLobbyPeople', menuIconTexture('people', '#F4C542', 64));
+    const peopleIcon = new GuiImage('onlLobbyPeople', menuIconTexture('people', '#C7B283', 64));
     peopleIcon.width = px(38);
     peopleIcon.height = px(38);
     peopleIcon.stretch = GuiImage.STRETCH_FILL;
@@ -1287,7 +1291,7 @@ export class OnlineLobby {
     card.root.addControl(this.lobbyCodeLab);
 
     this.lobbySeats = mkLabel('', {
-      fontSize: fs(13), color: '#B8CABE', width: textW, height: 38,
+      fontSize: fs(13), color: '#A6AFBA', width: textW, height: 38,
       align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
     });
     this.lobbySeats.left = px(textLeft);
@@ -1305,7 +1309,7 @@ export class OnlineLobby {
       fontSize: copyFont,
       corner: 12,
       theme: {
-        bg: '#152A1D', hover: '#1E3928', press: '#0F2016', border: '#FFD54F',
+        bg: '#20242B', hover: '#2A2F38', press: '#14171C', border: 'rgba(199,178,131,0.5)',
       },
       onClick: () => void this.doCopyCode(),
     });
@@ -1314,7 +1318,7 @@ export class OnlineLobby {
     copyBtn.left = px(textLeft);
     copyBtn.top = px(96);
     this.lobbyCopyBtn = copyBtn;
-    const copyIcon = new GuiImage('onlLobbyCopy', menuIconTexture('copy', '#FFD54F', 40));
+    const copyIcon = new GuiImage('onlLobbyCopy', menuIconTexture('copy', '#C7B283', 40));
     copyIcon.width = px(17);
     copyIcon.height = px(17);
     copyIcon.stretch = GuiImage.STRETCH_FILL;
@@ -1333,7 +1337,7 @@ export class OnlineLobby {
     secRow.width = '100%';
     secRow.height = px(30);
     page.addControl(secRow);
-    const pin = new GuiImage('onlLobbyPin', menuIconTexture('pin', '#FFD54F', 40));
+    const pin = new GuiImage('onlLobbyPin', menuIconTexture('pin', '#C7B283', 40));
     pin.width = px(16);
     pin.height = px(16);
     pin.stretch = GuiImage.STRETCH_FILL;
@@ -1382,7 +1386,7 @@ export class OnlineLobby {
     const infoTextH = estimateWrappedTextHeight(infoTextWrapped, infoW, infoFont);
     const infoH = Math.max(66, infoTextH + 22);
     const info = softPanel({
-      bg: '#0C1B13CC', border: '#FFFFFF14', thickness: 1, corner: 14, height: infoH,
+      bg: '#20242BCC', border: '#FFFFFF14', thickness: 1, corner: 14, height: infoH,
     });
     info.root.width = '100%';
     page.addControl(info.root);
@@ -1391,22 +1395,22 @@ export class OnlineLobby {
     infoCircle.height = px(28);
     infoCircle.cornerRadius = 14;
     infoCircle.thickness = 1;
-    infoCircle.color = '#FFD54F';
-    infoCircle.background = '#14251A';
+    infoCircle.color = '#C7B283';
+    infoCircle.background = '#262B33';
     infoCircle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     infoCircle.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
     infoCircle.left = px(14);
     infoCircle.isHitTestVisible = false;
     info.root.addControl(infoCircle);
     const infoI = mkLabel('i', {
-      fontSize: fs(15), color: '#FFD54F', width: px(28), height: px(28),
+      fontSize: fs(15), color: '#C7B283', width: px(28), height: px(28),
       align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
     });
     infoI.fontWeight = 'bold';
     infoI.isHitTestVisible = false;
     infoCircle.addControl(infoI);
     const infoLab = mkLabel(infoTextWrapped, {
-      fontSize: infoFont, color: '#C7D6CC', width: infoW,
+      fontSize: infoFont, color: '#AEB6C1', width: infoW,
       height: Math.max(20, infoTextH),
       align: 'left', hAlign: 'left', vAlign: 'center', noWrap: false,
     });
@@ -1425,13 +1429,13 @@ export class OnlineLobby {
       fontSize: fs(19),
       corner: 14,
       theme: {
-        bg: '#2FA84E', hover: '#39BE5C', press: '#21833C', border: '#7CE68E',
+        bg: '#3C6E57', hover: '#487F65', press: '#305944', border: 'rgba(163,206,182,0.42)',
       },
       onClick: () => void this.doStart(),
     });
     this.startBtn.width = '100%';
     this.startBtn.textBlock!.fontWeight = 'bold';
-    this.startBtn.disabledColor = '#2F9E48';
+    this.startBtn.disabledColor = '#33594A';
     const startTextW = measureTextWidth(startLabel, fs(19));
     this.lobbyStartIcon = new GuiImage('onlLobbyStartPeople', menuIconTexture('people', '#FFFFFF', 48));
     this.lobbyStartIcon.width = px(24);
@@ -1453,7 +1457,7 @@ export class OnlineLobby {
       onClick: () => void this.doLeaveRoom(),
     });
     this.leaveBtn.width = '100%';
-    const exitIcon = new GuiImage('onlLobbyExit', menuIconTexture('exit', '#E4EEE8', 48));
+    const exitIcon = new GuiImage('onlLobbyExit', menuIconTexture('exit', '#C9CFD8', 48));
     exitIcon.width = px(21);
     exitIcon.height = px(21);
     exitIcon.stretch = GuiImage.STRETCH_FILL;
@@ -1915,7 +1919,7 @@ export class OnlineLobby {
     card.root.height = px(cardH);
 
     const iconSize = Math.max(34, Math.round(iconFont * 1.05));
-    const icon = new GuiImage('onlEmptyPeople', menuIconTexture('people', SKIN.gold, 64));
+    const icon = new GuiImage('onlEmptyPeople', menuIconTexture('people', NEUTRAL.accent, 64));
     icon.width = px(iconSize);
     icon.height = px(iconSize);
     icon.stretch = GuiImage.STRETCH_FILL;
@@ -1946,7 +1950,7 @@ export class OnlineLobby {
 
     const cta = mkButton(t('Создать комнату'), {
       height: buttonH, width: Math.min(220, innerW), fontSize: fs(15),
-      theme: BUTTON_STYLE.green, corner: 10,
+      theme: NEUTRAL_BUTTON.action, corner: 10,
     });
     cta.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
     cta.verticalAlignment = Control.VERTICAL_ALIGNMENT_BOTTOM;
@@ -2219,8 +2223,8 @@ export class OnlineLobby {
       const isMe = p.seat === room.you;
       const showCrown = isMe && room.isHost;
       const row = softPanel({
-        bg: isMe ? '#1A2C16' : '#0F1E15CC',
-        border: isMe ? '#B7E86A' : '#FFFFFF14',
+        bg: isMe ? '#262C35' : '#1B1F26CC',
+        border: isMe ? 'rgba(199,178,131,0.5)' : '#FFFFFF14',
         thickness: isMe ? 2 : 1,
         corner: 12,
         height: seatH,
@@ -2234,13 +2238,13 @@ export class OnlineLobby {
         circle.height = px(34);
         circle.cornerRadius = 17;
         circle.thickness = 0;
-        circle.background = '#16261D';
+        circle.background = '#262B33';
         circle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
         circle.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
         circle.left = px(8);
         circle.isHitTestVisible = false;
         row.root.addControl(circle);
-        const silhouette = new GuiImage('lobbyEmptyPerson', menuIconTexture('person', '#72857A', 40));
+        const silhouette = new GuiImage('lobbyEmptyPerson', menuIconTexture('person', '#7E8793', 40));
         silhouette.width = px(18);
         silhouette.height = px(18);
         silhouette.stretch = GuiImage.STRETCH_FILL;
@@ -2249,7 +2253,7 @@ export class OnlineLobby {
         silhouette.isHitTestVisible = false;
         circle.addControl(silhouette);
       } else {
-        const av = new GuiImage('lobbyAvatar', avatarTexture('guest', isMe ? '#7CE68E' : '#5BC46B'));
+        const av = new GuiImage('lobbyAvatar', avatarTexture('guest', isMe ? '#9CC2AB' : '#8AB49B'));
         av.width = px(34);
         av.height = px(34);
         av.stretch = GuiImage.STRETCH_FILL;
@@ -2270,12 +2274,12 @@ export class OnlineLobby {
       const labelW = Math.max(60, this.avail - labelLeft - labelRight);
       const labelFont = fitTextFontSize(text, labelW, fs(15), 11);
       const color = p.empty
-        ? '#8A9A90'
+        ? '#8A939F'
         : !p.connected
           ? '#FFB4A8'
           : isMe
-            ? '#8CFF9E'
-            : '#F2F5F2';
+            ? '#A9D3B8'
+            : '#EDEFF3';
       const line = mkLabel(text, {
         fontSize: labelFont,
         color,
@@ -2292,7 +2296,7 @@ export class OnlineLobby {
       row.root.addControl(line);
 
       if (showCrown) {
-        const crown = new GuiImage('lobbyCrown', menuIconTexture('crown', '#B6F05A', 48));
+        const crown = new GuiImage('lobbyCrown', menuIconTexture('crown', '#C7B283', 48));
         crown.width = px(23);
         crown.height = px(23);
         crown.stretch = GuiImage.STRETCH_FILL;
@@ -2529,7 +2533,7 @@ export class OnlineLobby {
       yaGrid.height = px(0);
       yaGrid.isVisible = false;
       box.addControl(yaGrid);
-      yaRankLab = mkLabel('', { fontSize: rankFont, color: '#90CAF9', width: '100%', height: RANK_H });
+      yaRankLab = mkLabel('', { fontSize: rankFont, color: '#A7B8CC', width: '100%', height: RANK_H });
       yaRankLab.isVisible = false;
       box.addControl(yaRankLab);
       yaNoteLab = mkLabel('', {
@@ -2564,7 +2568,7 @@ export class OnlineLobby {
     grid.isVisible = false;
     serverSection.addControl(grid);
 
-    const meLab = mkLabel('', { fontSize: meFont, color: '#90CAF9', width: '100%', height: ME_LINE_H, noWrap: false });
+    const meLab = mkLabel('', { fontSize: meFont, color: '#A7B8CC', width: '100%', height: ME_LINE_H, noWrap: false });
     serverSection.addControl(meLab);
     const serverNoteLab = mkLabel('', {
       fontSize: noteFont, color: NOTE, width: '100%', height: NOTE_LINE_H, noWrap: false,
@@ -2579,7 +2583,7 @@ export class OnlineLobby {
       this.boardOpen = false;
       close();
     };
-    const cl = accentButton(t('Закрыть'), BUTTON_STYLE.green, CLOSE_H, closeFont, contentW);
+    const cl = accentButton(t('Закрыть'), NEUTRAL_BUTTON.action, CLOSE_H, closeFont, contentW);
     cl.onPointerUpObservable.add(doClose);
     box.addControl(cl);
     const dim = overlay.children[0] as Rectangle;
@@ -2760,12 +2764,12 @@ export class OnlineLobby {
       }));
       row.addControl(mkLabel(textTruncate(e.nick, style.font, style.nameW), {
         fontSize: style.font, noWrap: true,
-        color: mine ? '#90CAF9' : WHITE90,
+        color: mine ? '#A7B8CC' : WHITE90,
         width: style.nameW, height: style.rowH, hAlign: 'left',
       }));
       row.addControl(mkLabel(String(e.wins), {
         fontSize: style.font, noWrap: true,
-        color: mine ? '#90CAF9' : WHITE90,
+        color: mine ? '#A7B8CC' : WHITE90,
         width: style.scoreW, height: style.rowH, hAlign: 'right',
       }));
       grid.addControl(row);

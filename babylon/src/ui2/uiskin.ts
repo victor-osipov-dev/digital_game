@@ -53,6 +53,50 @@ export const BUTTON_STYLE: { [k: string]: ButtonTheme } = {
   deck: { bg: SKIN.deck, hover: SKIN.deckHover, press: SKIN.deckPress },
 };
 
+// Нейтральная палитра служебных экранов: настройки партии, сетевое меню,
+// формы создания и входа в комнату. Главное меню и игровой стол остаются
+// зелёно-золотыми — это витрина игры. Служебные экраны должны читаться
+// спокойно: графитовые поверхности, приглушённая латунь вместо кислотного
+// золота и сдержанный зеленоватый акцент вместо яркой травы.
+export const NEUTRAL = {
+  overlay: '#14171C',
+  panel: '#191C22',
+  card: '#20242B',
+  cardActive: '#2A2F38',
+  cardHover: '#2D333C',
+  field: '#12151A',
+  fieldFocus: '#191D24',
+  border: 'rgba(255,255,255,0.12)',
+  borderStrong: 'rgba(255,255,255,0.2)',
+  text: '#EDEFF3',
+  dim: '#9AA3AF',
+  accent: '#C7B283',
+  accentHover: '#D6C494',
+  accentPress: '#A99567',
+  accentSoft: 'rgba(199,178,131,0.14)',
+  accentBorder: 'rgba(199,178,131,0.5)',
+  action: '#3C6E57',
+  actionHover: '#487F65',
+  actionPress: '#305944',
+  actionBorder: 'rgba(163,206,182,0.42)',
+  info: '#A7B8CC',
+  danger: '#E08A80',
+};
+
+// Готовые темы кнопок для нейтральных экранов: primary — основное действие,
+// secondary — второстепенное, accent — выбранное состояние/акцент.
+export const NEUTRAL_BUTTON: { [k: string]: ButtonTheme } = {
+  action: {
+    bg: NEUTRAL.action, hover: NEUTRAL.actionHover, press: NEUTRAL.actionPress, border: NEUTRAL.actionBorder,
+  },
+  secondary: {
+    bg: NEUTRAL.card, hover: NEUTRAL.cardActive, press: NEUTRAL.overlay, border: NEUTRAL.border,
+  },
+  accent: {
+    bg: NEUTRAL.accent, hover: NEUTRAL.accentHover, press: NEUTRAL.accentPress, border: '#E4D8B6',
+  },
+};
+
 export function px(n: number): string {
   return `${n}px`;
 }
@@ -1272,6 +1316,8 @@ export interface CheckRowOpts {
   fontSize: number;
   maxLabelWidth?: number;
   onChange?: (v: boolean) => void;
+  /** Цвет галочки: служебные экраны передают приглушённый акцент. */
+  color?: string;
 }
 
 // Горизонтальный ряд: чекбокс + подпись, вся пара центрируется —
@@ -1286,7 +1332,7 @@ export function checkboxRow(label: string, checked: boolean, opts: CheckRowOpts)
   cb.width = px(Math.round(opts.height * 0.45));
   cb.height = cb.width;
   cb.isChecked = checked;
-  cb.color = SKIN.gold;
+  cb.color = opts.color ?? SKIN.gold;
   cb.background = '#00000000';
   cb.thickness = Math.max(2, Math.round(opts.height / 15));
   // Тoggle только на «чистом» тапе (отжатие без движения): зажатие

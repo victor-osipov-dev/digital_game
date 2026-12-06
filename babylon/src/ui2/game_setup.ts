@@ -46,23 +46,26 @@ import { isSoundEnabled, setSoundEnabled } from '../core/audio';
 type Host = import('@babylonjs/gui').Container;
 
 // Цветные кольца вокруг аватаров: игрок и бот визуально различаются
-// в списках настроек.
-const RING_PLAYER = '#5BC46B';
-const RING_BOT = '#A98BE8';
+// в списках настроек. Оттенки приглушены, чтобы не спорить с графитовым
+// фоном модалки.
+const RING_PLAYER = '#8AB49B';
+const RING_BOT = '#A79BC4';
 
+// Настройки партии — служебный экран: графит, приглушённая латунь и
+// сдержанный зелёный акцент вместо кислотных золота и травы.
 const SETUP = {
-  gold: '#FFD54F',
-  goldText: '#3A2A00',
-  card: '#14271BCC',
-  cardActive: '#1E2F19EE',
-  cardBorder: '#FFFFFF14',
-  field: '#0B1710',
-  switchOff: '#2C3B32',
-  text: '#FFFFFF',
-  dim: '#A7B8AE',
-  green: '#37B84F',
-  greenHover: '#45CC60',
-  greenPress: '#258A3A',
+  gold: '#C7B283',
+  goldText: '#2A2415',
+  card: '#20242BCC',
+  cardActive: '#2A2F38EE',
+  cardBorder: 'rgba(255,255,255,0.1)',
+  field: '#12151A',
+  switchOff: '#353B45',
+  text: '#EDEFF3',
+  dim: '#98A1AD',
+  green: '#3C6E57',
+  greenHover: '#487F65',
+  greenPress: '#305944',
 };
 
 export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
@@ -77,9 +80,9 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
 
   const { overlay, close } = modalOverlay(parent, 'gameSetupOverlay', { alpha: 0.72, zIndex: 840 });
   const panel = softPanel({
-    bg: '#0F2519',
-    border: '#FFD54FAA',
-    thickness: 2,
+    bg: '#191C22',
+    border: 'rgba(255,255,255,0.14)',
+    thickness: 1,
     corner: 22,
     width: panelWidth,
     height: panelHeight,
@@ -131,14 +134,14 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
   head.addControl(title);
 
   const closeBox = softPanel({
-    bg: '#1B2C22', border: '#FFFFFF33', thickness: 1, corner: 19, width: 38, height: 38,
+    bg: '#22262E', border: 'rgba(255,255,255,0.16)', thickness: 1, corner: 19, width: 38, height: 38,
   });
   closeBox.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
   closeBox.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
   closeBox.root.hoverCursor = 'pointer';
   closeBox.root.isPointerBlocker = true;
   closeBox.root.onPointerUpObservable.add(closeAll);
-  const closeIcon = new GuiImage('setupClose', menuIconTexture('close', '#E7F0EA', 48));
+  const closeIcon = new GuiImage('setupClose', menuIconTexture('close', '#C6CDD6', 48));
   closeIcon.width = px(18);
   closeIcon.height = px(18);
   closeIcon.stretch = GuiImage.STRETCH_FILL;
@@ -227,7 +230,7 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
   countRow.root.addControl(countLab);
 
   const stepper = softPanel({
-    bg: SETUP.field, border: '#FFFFFF1F', thickness: 1, corner: 21, width: stepW, height: 42,
+    bg: SETUP.field, border: 'rgba(255,255,255,0.14)', thickness: 1, corner: 21, width: stepW, height: 42,
   });
   stepper.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
   stepper.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
@@ -260,7 +263,7 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
     hit.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
     hit.hoverCursor = 'pointer';
     hit.onPointerUpObservable.add(() => changeCount(right ? 1 : -1));
-    const img = new GuiImage(`countIcon${icon}`, menuIconTexture(icon, '#DCE8DF', 48));
+    const img = new GuiImage(`countIcon${icon}`, menuIconTexture(icon, '#C3C9D2', 48));
     img.width = px(17);
     img.height = px(17);
     img.stretch = GuiImage.STRETCH_FILL;
@@ -603,8 +606,8 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
         fontSize: segFont,
         corner: 10,
         theme: active
-          ? { bg: SETUP.gold, hover: '#FFDF70', press: '#E0B52F', border: '#FFE7A3' }
-          : { bg: '#1A2C21', hover: '#243A2C', press: '#122018' },
+          ? { bg: SETUP.gold, hover: '#D6C494', press: '#A99567', border: 'rgba(233,220,180,0.55)' }
+          : { bg: '#22262E', hover: '#2C323B', press: '#1A1E25' },
         onClick: () => {
           pick(i);
           reopen();
