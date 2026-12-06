@@ -1985,12 +1985,16 @@ test('несуществующая комната — понятная ошиб�
 group('== Таймер хода ==');
 
 function newHub() {
-  return new Hub({
+  const hub = new Hub({
     db,
     accounts,
     cluster: { push: async () => {}, registry: () => [] },
     rooms,
   });
+  // Как в index.js: старт/реванш рассылают состояние через хаб. Без этого
+  // тесты старта проверяли бы только личный ответ.
+  rooms.onPlay = (room) => hub.onRoomPlay(room);
+  return hub;
 }
 
 function fakeSock(hub, room, seat, user) {
@@ -2159,6 +2163,95 @@ test('финиш партии пишет статистику только лю�
   } finally {
     hub.stop();
   }
+});
+
+test('старт отвечает хозяину ровно одним GAME_STATE', () => {
+  assert.ok(accounts.register('dsta', 'secret123', 'Старт1').ok);
+  assert.ok(accounts.register('dstb', 'secret123', 'Старт2').ok);
+  const hub = newHub();
+  try {
+    const room = rooms.createRoom(userOf('dsta'), { seats: 3, require30: false }).room;
+    assert.ok(rooms.joinRoom(userOf('dstb'), room.code, null).ok);
+    const a = fakeSock(hub, room, 0, userOf('dsta'));
+    const b = fakeSock(hub, room, 1, userOf('dstb'));
+    hub.onMessage(a.ctx, Buffer.from(JSON.stringify({ t: C2S.ROOM_START, rid: 'st1' })));
+    const hostStates = a.msgs.filter((m) => m.t === S2C.GAME_STATE);
+    assert.strictEqual(hostStates.length, 1, 'хозяин получил одно состояние, а не два');
+    assert.strictEqual(hostStates[0].rid, 'st1', 'ответ пришёл на его запрос');
+    const guestStates = b.msgs.filter((m) => m.t === S2C.GAME_STATE);
+    assert.strictEqual(guestStates.length, 1, 'соперник получил рассылку старта');
+  } finally {
+    hub.stop();
+  }
+});
+
+test('реванш: все живые согласились — новая партия в той же комнате', () => {
+  assert.ok(accounts.register('rma', 'secret123', 'Реванш1').ok);
+  assert.ok(accounts.register('rmb', 'secret123', 'Реванш2').ok);
+  const hub = newHub();
+  try {
+    const room = playingRoom('rma', 'rmb');
+    const a = fakeSock(hub, room, 0, userOf('rma'));
+    const b = fakeSock(hub, room, 1, userOf('rmb'));
+    room.game.finished = true;
+    room.game.winner = 0;
+    hub.onMessage(a.ctx, Buffer.from(JSON.stringify({ t: C2S.GAME_REMATCH, rid: 'rm1' })));
+    const first = a.msgs.find((m) => m.t === S2C.REMATCH_STATE);
+    assert.ok(first, 'автор голоса получил счёт');
+    assert.strictEqual(first.rid, 'rm1');
+    assert.strictEqual(first.needed, 2);
+    assert.deepStrictEqual(first.votes, [0], 'пока готов только первый');
+    assert.ok(room.game.finished, 'одного голоса мало для реванша');
+    assert.ok(b.msgs.some((m) => m.t === S2C.REMATCH_STATE), 'соперник видит голос');
+
+    hub.onMessage(b.ctx, Buffer.from(JSON.stringify({ t: C2S.GAME_REMATCH, rid: 'rm2' })));
+    assert.strictEqual(room.state, 'playing');
+    assert.strictEqual(room.game.finished, false, 'реванш начался');
+    assert.strictEqual(room.game.winner, -1);
+    assert.strictEqual(room.rematchVotes.size, 0, 'голоса очищены');
+    assert.strictEqual(room._statsRecorded, false, 'статистика новой партии с нуля');
+    assert.ok(a.msgs.some((m) => m.t === S2C.GAME_STATE && m.state && m.state.finished === false),
+      'новая партия разослана первому');
+    assert.ok(b.msgs.some((m) => m.t === S2C.GAME_STATE && m.state && m.state.finished === false),
+      'новая партия разослана второму');
+  } finally {
+    hub.stop();
+  }
+});
+
+test('реванш: без соперника не начинается', () => {
+  assert.ok(accounts.register('rmc', 'secret123', 'Реванш3').ok);
+  assert.ok(accounts.register('rmd', 'secret123', 'Реванш4').ok);
+  const room = playingRoom('rmc', 'rmd');
+  room.game.finished = true;
+  rooms.leaveGame(userOf('rmd'));
+  const r = rooms.rematchVote(userOf('rmc'));
+  assert.strictEqual(r.ok, false, 'одному реванш не нужен');
+  assert.ok(String(r.reason).includes('Соперник вышел'));
+  rooms.leaveGame(userOf('rmc'));
+  assert.ok(!rooms.rooms.has(room.code), 'последний ушедший удаляет комнату');
+});
+
+test('реванш: в идущей партии голос не принимается', () => {
+  assert.ok(accounts.register('rme', 'secret123', 'Реванш5').ok);
+  assert.ok(accounts.register('rmf', 'secret123', 'Реванш6').ok);
+  const room = playingRoom('rme', 'rmf');
+  const r = rooms.rematchVote(userOf('rme'));
+  assert.strictEqual(r.ok, false);
+  assert.ok(String(r.reason).includes('не окончена'));
+  rooms.leaveGame(userOf('rme'));
+  rooms.leaveGame(userOf('rmf'));
+});
+
+test('оконченная комната живёт, пока в ней есть человек', () => {
+  assert.ok(accounts.register('rmg', 'secret123', 'Реванш7').ok);
+  assert.ok(accounts.register('rmh', 'secret123', 'Реванш8').ok);
+  const room = playingRoom('rmg', 'rmh');
+  room.game.finished = true;
+  rooms.leaveGame(userOf('rmh'));
+  assert.ok(rooms.rooms.has(room.code), 'второй ещё смотрит итог — комнату не закрываем');
+  rooms.leaveGame(userOf('rmg'));
+  assert.ok(!rooms.rooms.has(room.code), 'ушёл последний — закрыли');
 });
 
 test('победный ход начисляет победу и партию ровно один раз', () => {

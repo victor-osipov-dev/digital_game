@@ -332,6 +332,7 @@ SHA256 `fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6`.
 | `game.draw` | `{}` | `game.state` \| `game.error` |
 | `game.skip` | `{}` | `game.state` \| `game.error` |
 | `game.rejoin` | `{}` | `game.state` |
+| `game.rematch` | `{}` | `game.rematch_state` \| `game.error` (при согласии всех — рассылка `game.state`) |
 | `game.peek` | `{tile, kind, row?, index?, at?}` | — (рассылка соперникам) |
 | `game.draft` | `{rows:[{id, tiles:[...]}, ...]}` | — (рассылка соперникам) |
 | `ping` | `{}` | `pong` |
@@ -340,7 +341,7 @@ SHA256 `fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6`.
 
 `hello` (каталог фишек, время удержания места), `auth.ok`, `auth.err`,
 `servers.list`, `rooms.list`, `room.state`, `room.left`, `quick.state`,
-`game.state`, `game.error`, `game.peek`, `game.draft`, `toast`, `pong`.
+`game.state`, `game.error`, `game.rematch_state`, `game.peek`, `game.draft`, `toast`, `pong`.
 
 Конверт `game.state` — `{state, grace, paused, waiting}`: `grace` —
 сколько секунд ещё ждём переподключение этого игрока, `paused` — ждём

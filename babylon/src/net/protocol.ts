@@ -22,6 +22,7 @@ const C2S = {
   GAME_DRAW: 'game.draw',
   GAME_SKIP: 'game.skip',
   GAME_REJOIN: 'game.rejoin',
+  GAME_REMATCH: 'game.rematch',
   GAME_PEEK: 'game.peek',
   GAME_DRAFT: 'game.draft',
   PING: 'ping',
@@ -40,6 +41,7 @@ const S2C = {
   QUICK_STATE: 'quick.state',
   GAME_STATE: 'game.state',
   GAME_ERROR: 'game.error',
+  REMATCH_STATE: 'game.rematch_state',
   GAME_PEEK: 'game.peek',
   GAME_DRAFT: 'game.draft',
   TOAST: 'toast',
@@ -111,6 +113,13 @@ export interface GameErrorMsg { t: typeof S2C.GAME_ERROR; reason: string; errors
 export interface ToastMsg { t: typeof S2C.TOAST; text: string; }
 export interface PeekMsg { t: typeof S2C.GAME_PEEK; from: number; tile: number; kind: 'clear' | 'into' | 'new' | 'back'; row?: number; index?: number; }
 export interface DraftMsg { t: typeof S2C.GAME_DRAFT; from: number; rows: TableRowMsg[]; }
+// Счёт голосов за реванш: кто из живых людей уже согласился.
+export interface RematchStateMsg {
+  t: typeof S2C.REMATCH_STATE;
+  you: number;
+  votes: number[];
+  needed: number;
+}
 export type ServerPacket = Record<string, unknown> & { t: string; rid?: string };
 
 export const MAX_OPS_PER_COMMIT = 64;

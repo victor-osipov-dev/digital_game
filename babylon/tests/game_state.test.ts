@@ -43,6 +43,26 @@ describe('GameState', () => {
     expect(validateRow(row.tiles).ok).toBe(true);
   });
 
+  it('финиш «на время» возвращает недокладенные фишки в руку', () => {
+    const state = GameState.create(2, ['Игрок', 'Бот'], false);
+    const before = state.hand().map((tile) => tile.id);
+    const placed = before.slice(0, 3);
+    const row = state.addRow();
+    for (const id of placed) {
+      expect(state.placeFromHand(id, row.id, row.tiles.length)).toBe(true);
+    }
+    expect(state.turn_placed).toHaveLength(3);
+
+    // Время вышло посреди хода: откат незавершённого хода до финиша.
+    expect(state.restoreTurnSnapshot()).toBe(true);
+    state.finishByTime();
+
+    expect(state.finished).toBe(true);
+    expect(state.table.flatMap((r) => r.tiles)).toHaveLength(0);
+    expect(state.hand().map((tile) => tile.id).sort((a, b) => a - b))
+      .toEqual([...before].sort((a, b) => a - b));
+  });
+
   it('создаёт сложную случайную соло-раскладку, которую можно решить', () => {
     const state = GameState.createPuzzle(12345);
     expect(state.mode).toBe('puzzle');

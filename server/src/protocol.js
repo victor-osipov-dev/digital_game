@@ -56,6 +56,10 @@ const C2S = {
   GAME_DRAW: 'game.draw',         // {}         -> game.state | game.error
   GAME_SKIP: 'game.skip',         // {}         -> game.state | game.error
   GAME_REJOIN: 'game.rejoin',     // {} -> game.state   (переподключение)
+  // Реванш после финала: голос за новую партию в той же комнате.
+  // Ответ — game.rematch_state (счёт голосов); когда готовы все живые
+  // люди, сервер сам рассылает новое game.state.
+  GAME_REMATCH: 'game.rematch',   // {} -> game.rematch_state | game.error
   // Превью хода: игрок перебирает, куда положить/убрать фишку. Без ответа:
   // сервер пересылает остальным соперникам, чтобы те видели «он думает
   // тут». kind: clear | into | new | back.
@@ -82,6 +86,9 @@ const S2C = {
   QUICK_STATE: 'quick.state',
   GAME_STATE: 'game.state',
   GAME_ERROR: 'game.error',
+  // Счёт голосов за реванш: {you, votes:[seat...], needed}. Без rid —
+  // рассылка всем за столом, чтобы плашка «n/m» обновлялась у всех.
+  REMATCH_STATE: 'game.rematch_state',
   // Превью хода соперника: {from, tile, kind, row?, index?, at?} — без rid,
   // рассылка. Отправителю не приходит (он и так знает, что перебирает).
   GAME_PEEK: 'game.peek',

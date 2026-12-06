@@ -39,6 +39,9 @@ const GAME_COMMIT := "game.commit"       # {ops:[...]} -> game.state | game.erro
 const GAME_DRAW := "game.draw"
 const GAME_SKIP := "game.skip"
 const GAME_REJOIN := "game.rejoin"
+# Реванш после финала: голос за новую партию в той же комнате.
+# Ответ — game.rematch_state; когда готовы все, сервер сам шлёт game.state.
+const GAME_REMATCH := "game.rematch"
 # Превью хода: игрок перебирает, куда положить/убрать фишку. Без ответа:
 # сервер пересылает остальным соперникам. kind: clear | into | new | back.
 const GAME_PEEK := "game.peek"           # {tile, kind, row?, index?, at?}
@@ -62,6 +65,9 @@ const ROOM_LEFT := "room.left"
 const QUICK_STATE := "quick.state"
 const GAME_STATE := "game.state"
 const GAME_ERROR := "game.error"
+# Счёт голосов за реванш: {you, votes:[seat...], needed}. Без rid —
+# рассылка всем за столом.
+const REMATCH_STATE := "game.rematch_state"
 # Превью хода соперника: {from, tile, kind, row?, index?, at?} — без rid,
 # рассылка. Отправителю не приходит (он и так знает, что перебирает).
 const GAME_PEEK_S2C := "game.peek"
@@ -134,6 +140,10 @@ static func ok_types(command: String) -> PackedStringArray:
 	match command:
 		GAME_COMMIT, GAME_DRAW, GAME_SKIP, GAME_REJOIN, ROOM_START:
 			return PackedStringArray([GAME_STATE, GAME_ERROR])
+		# Реванш: личный ответ — счёт голосов; новая партия приходит
+		# отдельной рассылкой game.state, поэтому она тоже допустима.
+		GAME_REMATCH:
+			return PackedStringArray([REMATCH_STATE, GAME_STATE, GAME_ERROR])
 		# Превью и черновик — fire-and-forget: ответа нет, личных сообщений
 		# не ждём.
 		GAME_PEEK, GAME_DRAFT:

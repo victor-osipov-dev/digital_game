@@ -64,7 +64,7 @@ import { play } from '../core/audio';
 import { measureTextWidth } from './uiskin';
 import { viewHeight, viewWidth } from './viewport';
 import type { OfflineHost } from './ports';
-import type { DraftMsg, GameEnvelope, GameErrorMsg, GameView } from '../net/protocol';
+import type { DraftMsg, GameEnvelope, GameErrorMsg, GameView, RematchStateMsg } from '../net/protocol';
 
 interface RowFig {
   rowId: number;
@@ -340,6 +340,13 @@ export class OfflineGame {
   private rewardCoins = 0;
   private rewardUnlocked: AchievementDef[] = [];
   private rewardDoubled = false;
+  // Реванш в сетевой партии: голоса соперников и своя кнопка на итогах.
+  private rematchVotes: number[] = [];
+  private rematchNeeded = 0;
+  private rematchSent = false;
+  private rematchGone = false;
+  private rematchBtn: Button | null = null;
+  private leavingToMenu = false;
 
   constructor(private host: OfflineHost) {}
 
@@ -1076,6 +1083,13 @@ export class OfflineGame {
     this.rewardCoins = 0;
     this.rewardUnlocked = [];
     this.rewardDoubled = false;
+    // Новая партия (в том числе реванш) — старые голоса и кнопка не нужны.
+    this.rematchVotes = [];
+    this.rematchNeeded = 0;
+    this.rematchSent = false;
+    this.rematchGone = false;
+    this.rematchBtn = null;
+    this.leavingToMenu = false;
     this.timeBonusMs = 0;
     this.lastMinute = false;
     this.modeFlashUntil = 0;
@@ -1172,6 +1186,10 @@ export class OfflineGame {
     this.updateModePill();
     if (this.matchLeft <= 0) {
       this.stopMatchTimer();
+      // Время вышло посреди хода: незавершённый ход (выложенные и
+      // переставленные фишки) откатываем — итоговый стол должен показывать
+      // завершённые ходы, а не обрывок.
+      if (this.state.turn_dirty) this.state.restoreTurnSnapshot();
       this.state.finishByTime();
       this.recordResult();
       this.showWin();
@@ -2871,6 +2889,19 @@ export class OfflineGame {
     });
     col.addControl(peek);
     if (this.onlineMode) {
+      // Реванш: голосуют все живые люди. Пока кто-то не готов, кнопка
+      // показывает счёт, после всех голосов сервер пришлёт новую партию.
+      const rematch = mkButton(this.rematchLabel(), {
+        height: 54, width: actionW, fontSize: fs(18), theme: BUTTON_STYLE.green,
+      });
+      rematch.name = 'rematchBtn';
+      rematch.onPointerUpObservable.clear();
+      rematch.onPointerUpObservable.add(() => {
+        if (!this.rematchSent && !this.rematchGone) void this.requestRematch();
+      });
+      this.rematchBtn = rematch;
+      this.syncRematchButton();
+      col.addControl(rematch);
       // сетевая партия: покинуть комнату (место освобождается) и в лобби
       const back = mkButton(t('В меню'), { height: 54, width: actionW, fontSize: fs(18), theme: BUTTON_STYLE.green });
       back.onPointerUpObservable.clear();
@@ -2890,8 +2921,8 @@ export class OfflineGame {
       back.onPointerUpObservable.add(() => this.withGameAd(() => this.host.toMenu()));
       col.addControl(back);
     }
-    const actionHeight = this.onlineMode ? 54 : 54 + 46;
-    const childCount = this.onlineMode ? 4 : 5;
+    const actionHeight = this.onlineMode ? 54 + 54 : 54 + 46;
+    const childCount = 5;
     const winContentH = winnerH + 10 + 44 + actionHeight + extraH
       + winSpacing * (childCount - 1 + extraChildren);
     col.height = px(winContentH);
@@ -2911,6 +2942,66 @@ export class OfflineGame {
       enableSmoothScroll(scroll);
       col.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     }
+  }
+
+  // ===== реванш в сети =====
+
+  private rematchLabel(): string {
+    if (this.rematchGone) return t('Соперник вышел');
+    const votes = this.rematchVotes.length;
+    if (this.rematchNeeded >= 2 && (this.rematchSent || votes > 0)) {
+      return t('Ждём · %d/%d', votes, this.rematchNeeded);
+    }
+    return t('Реванш');
+  }
+
+  /** Текст и доступность кнопки реванша (переживает пересборку экрана). */
+  private syncRematchButton(): void {
+    const btn = this.rematchBtn;
+    if (!btn || !this.onlineMode) return;
+    btn.textBlock!.text = this.rematchLabel();
+    const disabled = this.rematchGone || this.rematchSent;
+    btn.isEnabled = !disabled;
+    btn.isHitTestVisible = !disabled;
+    btn.alpha = disabled ? 0.6 : 1;
+  }
+
+  private async requestRematch(): Promise<void> {
+    if (!this.onlineMode || !this.state?.finished || this.rematchSent || this.rematchGone) return;
+    this.rematchSent = true;
+    this.syncRematchButton();
+    try {
+      const msg = await this.host.gameApi().rematch();
+      this.applyRematchState(msg);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : t('Не удалось начать реванш');
+      // Сервер отвечает этой фразой, когда соперник уже покинул комнату.
+      if (reason.includes('Соперник вышел')) this.rematchGone = true;
+      else this.rematchSent = false;
+      this.toast(reason);
+      this.syncRematchButton();
+    }
+  }
+
+  /** Счёт голосов за реванш с сервера (вещание или ответ на свой голос). */
+  applyRematchState(msg: RematchStateMsg): void {
+    if (!this.onlineMode) return;
+    const votes = Array.isArray(msg.votes)
+      ? msg.votes.filter((s) => Number.isInteger(s) && s >= 0)
+      : [];
+    this.rematchVotes = votes;
+    this.rematchNeeded = Math.max(0, Number(msg.needed) || 0);
+    this.rematchSent = Number.isInteger(msg.you) && msg.you >= 0 && votes.includes(msg.you);
+    if (this.rematchNeeded < 2) this.rematchGone = true;
+    this.syncRematchButton();
+  }
+
+  /** Комната закрылась, пока игрок смотрел итог: реванш невозможен. */
+  onRoomGone(): void {
+    if (!this.onlineMode || this.leavingToMenu || !this.state?.finished) return;
+    this.rematchGone = true;
+    this.syncRematchButton();
+    this.toast(t('Соперник вышел из комнаты'));
   }
 
   // Сервер остаётся источником истины: площадочный SDK (Яндекс или GamePush)
@@ -4085,6 +4176,8 @@ export class OfflineGame {
 
   private leaveToMenu(): void {
     this.running = false;
+    // Свой выход не должен показывать «соперник вышел» из ROOM_LEFT.
+    this.leavingToMenu = true;
     this.stopTimers();
     const api = this.host.gameApi();
     const finish = (): void => this.showAdThen(() => this.host.toMenu());
@@ -4244,17 +4337,24 @@ export class OfflineGame {
     }
     // Playgama 2.x: сообщение о завершении партии (level_completed/failed).
     platform.levelCompleted(won);
+    // Ежедневная награда — один раз в день. Повторная партия в тот же день
+    // идёт как обычная: без дневного бонуса и без повышенной ставки режима,
+    // иначе испытание превращалось в ферму монет.
+    const daily = this.dailyGame ? claimDailyReward(this.dailyDay || dayKey()) : 0;
+    const repeatDaily = this.dailyGame && daily === 0;
+    const mode: 'classic' | 'quick' | 'timed' | 'daily' = this.dailyGame
+      ? (repeatDaily ? 'classic' : 'daily')
+      : this.matchMode as 'classic' | 'quick' | 'timed' | 'daily';
     const info = {
       won,
       players: this.state.playerCount(),
       seconds,
-      mode: (this.dailyGame ? 'daily' : this.matchMode) as 'classic' | 'quick' | 'timed' | 'daily',
+      mode,
       usedHint: this.hintsUsed.size > 0,
       usedJoker: this.usedJoker,
       maxTurnTiles: this.maxTurnTiles,
     };
     const res = onGameEnd(info);
-    const daily = this.dailyGame ? claimDailyReward(this.dailyDay || dayKey()) : 0;
     this.rewardCoins = res.coins + daily;
     this.rewardUnlocked = res.unlocked;
   }

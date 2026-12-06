@@ -3,7 +3,7 @@ import { persistGet, persistRemove, persistSet } from '../core/persist';
 import { setServerCatalog } from '../core/deck';
 import {
   AuthOkMsg, BoardListMsg, C2S, DraftMsg, GameEnvelope, GameErrorMsg, HelloMsg,
-  QuickStateMsg, RoomLeftMsg, RoomLobbyEnvelope, RoomLobbyView, RoomSummary, RoomsListMsg,
+  QuickStateMsg, RematchStateMsg, RoomLeftMsg, RoomLobbyEnvelope, RoomLobbyView, RoomSummary, RoomsListMsg,
   ServerPacket, ServersListMsg, S2C,
   TableRowMsg, ToastMsg, UserView,
 } from './protocol';
@@ -31,6 +31,7 @@ export interface ApiListeners {
   onError: (msg: GameErrorMsg) => void;
   onQuick: (msg: QuickStateMsg) => void;
   onDraft: (msg: DraftMsg) => void;
+  onRematch: (msg: RematchStateMsg) => void;
   onLeft: (msg: RoomLeftMsg) => void;
   onClosed: () => void;
   // pending_room изменился (banner «вы всё ещё в комнате»)
@@ -384,6 +385,15 @@ export class Api {
     return pkt as unknown as GameEnvelope;
   }
 
+  // Голос за реванш после финала. Ответ — счёт голосов; когда готовы все,
+  // сервер сам пришлёт новое game.state (он же перезапустит экран партии).
+  async rematch(): Promise<RematchStateMsg> {
+    const token = this.requireToken();
+    const pkt = await this.session.request(C2S.GAME_REMATCH, { token }, [S2C.REMATCH_STATE, S2C.GAME_ERROR]);
+    if (pkt.t !== S2C.REMATCH_STATE) throw new ServerError(String(pkt.reason ?? 'Реванш не начат'));
+    return pkt as unknown as RematchStateMsg;
+  }
+
   async quickJoin(seats: number, require30: boolean): Promise<QuickStateMsg | GameEnvelope> {
     const token = this.requireToken();
     const pkt = await this.session.request(C2S.QUICK_JOIN, { token, seats, require30 }, [S2C.QUICK_STATE, S2C.GAME_STATE, S2C.GAME_ERROR]);
@@ -459,6 +469,9 @@ export class Api {
         break;
       case S2C.GAME_DRAFT:
         this.listeners.onDraft?.(pkt as unknown as DraftMsg);
+        break;
+      case S2C.REMATCH_STATE:
+        this.listeners.onRematch?.(pkt as unknown as RematchStateMsg);
         break;
       case S2C.ROOM_LEFT: {
         const left = pkt as unknown as RoomLeftMsg;

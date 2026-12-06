@@ -253,6 +253,7 @@ export class App implements MenuHost, OfflineHost {
       this.roomState(env.room);
     };
     l.onDraft = (msg) => this.offline?.applyDraft(msg);
+    l.onRematch = (msg) => this.offline?.applyRematchState(msg);
     l.onError = (msg) => {
       if (this.current === 'offline' && this.offline) this.offline.onGameError(msg);
       else if (this.current === 'online') this.showToast(t(msg.reason ?? 'Ошибка'), true);
@@ -261,6 +262,8 @@ export class App implements MenuHost, OfflineHost {
     l.onLeft = () => {
       this.lastLobby = null;
       if (this.current === 'online') this.online.onLeftRoom();
+      // Комнату закрыли, пока игрок смотрит итог: реванш невозможен.
+      else if (this.current === 'offline' && this.offline) this.offline.onRoomGone();
     };
     l.onClosed = () => {
       if (this.current === 'offline' && this.offline) this.offline.onSessionClosed();

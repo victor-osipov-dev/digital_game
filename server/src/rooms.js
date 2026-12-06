@@ -59,6 +59,19 @@ class Room {
     // Статистика финиша уже записана (hub.recordGameResult): сторожок
     // от двойного начисления, сбрасывается при старте новой партии.
     this._statsRecorded = false;
+    // Голоса за реванш после финала: места живых людей, уже нажавших
+    // «Реванш». Очищается при старте новой партии и при освобождении места.
+    this.rematchVotes = new Set();
+  }
+
+  /** Места, занятые живыми людьми (боты и пустые не в счёте). */
+  humanSeats() {
+    const out = [];
+    for (let i = 0; i < this.seats; i += 1) {
+      const p = this.players[i];
+      if (p !== null && !p.isBot) out.push(i);
+    }
+    return out;
   }
 
   seatOfUser(userId) {
@@ -360,7 +373,10 @@ class Rooms {
       gp.connected = false;
       gp.dropped = false;
       gp.isBot = false;
+      // Место в игре теперь за этим человеком — и статистика тоже.
+      gp.userId = user.id;
     }
+    room.rematchVotes.delete(seat);
     log.info(`комната ${room.code}: ${user.nick} вошёл в идущую партию (место ${seat}, было ботом: ${wasBot})`);
   }
 
@@ -379,11 +395,15 @@ class Rooms {
       gp.connected = false;
       gp.dropped = false;
       gp.isBot = true;
+      // Место перешло боту: статистику этому аккаунту больше не начисляем
+      // и голос за реванш снимаем — реванш ждёт живых людей.
+      gp.userId = null;
       // Бот начинает ход с чистого стола: недоконченный черновик не его.
       if (room.game.current === seat && room.game.turnPlacedIds.length > 0) {
         room.game.rollback();
       }
     }
+    room.rematchVotes.delete(seat);
     room.touch();
   }
 
@@ -415,7 +435,7 @@ class Rooms {
    * очереди. Добирает пустые места ботами, создаёт партию и зовёт onPlay —
    * хаб на нём рассылает состояние и запускает ботов.
    */
-  _launchGame(room) {
+  _launchGame(room, exceptSeat = null) {
     if (room.state !== 'lobby') return { ok: false, reason: 'Партия уже началась' };
     // Таймер мог сработать после удаления комнаты (sweep/выход) — не стартуем.
     if (this.rooms.get(room.code) !== room) return { ok: false, reason: 'Комнаты больше нет' };
@@ -430,14 +450,26 @@ class Rooms {
       const p = room.players[i];
       gp.connected = !!(room.sockets.has(i)) && !p.isBot;
       gp.isBot = !!p.isBot;
+      // Кто реально играет это место: статистика финиша ведётся по игроку,
+      // а не по тому, кто последним оказался в строке комнаты.
+      gp.userId = p.userId ?? null;
     }
     room.state = 'playing';
     // Новая партия в этой же комнате — сторожок статистики чист.
     room._statsRecorded = false;
+    room.rematchVotes.clear();
     room.paused.clear();
     room.touch();
     log.info(`комната ${room.code}: партия началась (людей ${humans} из ${room.seats} мест, ботов добираем)`);
-    if (typeof this.onPlay === 'function') this.onPlay(room);
+    // Хозяин, нажавший «Начать», уже получил состояние личным ответом с
+    // rid — ему повторно ту же рассылку не шлём (hub.onRoomPlay читает
+    // это поле и гасит его сам).
+    room.launchExceptSeat = Number.isInteger(exceptSeat) ? exceptSeat : null;
+    try {
+      if (typeof this.onPlay === 'function') this.onPlay(room);
+    } finally {
+      room.launchExceptSeat = null;
+    }
     return { ok: true, room };
   }
 
@@ -480,7 +512,84 @@ class Rooms {
     }
     // Раньше ждали заполнения ВСЕХ мест и всех на связи. Теперь пустые места
     // на старте занимают боты, а таймер автостарта их доберёт и без кнопки.
-    return this._launchGame(room);
+    const launched = this._launchGame(room, seat);
+    // Место хозяина нужно хабу: личный ответ уходит только ему, остальным —
+    // рассылка старта (иначе каждому прилетали бы два GAME_STATE).
+    return launched.ok ? { ...launched, seat } : launched;
+  }
+
+  // ------------------------------------------------------------ реванш
+
+  /** Кто из живых людей уже готов к реваншу (для клиентской плашки). */
+  rematchStateFor(room, seat) {
+    const humans = room.humanSeats();
+    const votes = humans.filter((s) => room.rematchVotes.has(s));
+    return { votes, needed: humans.length, you: seat };
+  }
+
+  /**
+   * Голос за реванш. Голосуют только живые люди; гость, занявший место
+   * бота, тоже считается. Партия должна быть окончена — иначе непонятно,
+   * что перезапускать.
+   */
+  rematchVote(user) {
+    const room = this.roomOf(user);
+    if (!room) return { ok: false, reason: 'Вы не в комнате' };
+    const seat = room.seatOfUser(user.id);
+    if (seat < 0) return { ok: false, reason: 'Вы не за столом этой комнаты' };
+    if (room.state !== 'playing' || !room.game || !room.game.finished) {
+      return { ok: false, reason: 'Партия ещё не окончена' };
+    }
+    if (this.humanCount(room) < 2) {
+      return { ok: false, reason: 'Соперник вышел: реванш невозможен' };
+    }
+    room.rematchVotes.add(seat);
+    room.touch();
+    return { ok: true, room, seat };
+  }
+
+  /** Все живые люди согласились на реванш? */
+  rematchReady(room) {
+    if (!room || !room.game || !room.game.finished) return false;
+    const humans = room.humanSeats();
+    return humans.length >= 2 && humans.every((s) => room.rematchVotes.has(s));
+  }
+
+  /**
+   * Новая партия в той же комнате по общему согласию. Места, настройки и
+   * соперники те же; статистика и черновики — с чистого листа.
+   */
+  startRematch(room) {
+    if (!room || !room.game || !room.game.finished) {
+      return { ok: false, reason: 'Партия ещё не окончена' };
+    }
+    if (!this.rematchReady(room)) return { ok: false, reason: 'Не все готовы к реваншу' };
+    if (this.rooms.get(room.code) !== room) return { ok: false, reason: 'Комнаты больше нет' };
+    if (this.humanCount(room) < 2) {
+      return { ok: false, reason: 'Соперник вышел: реванш невозможен' };
+    }
+    if (room.startTimer) { clearTimeout(room.startTimer); room.startTimer = null; }
+    const names = room.players.map((p) => (p ? p.nick : '?'));
+    room.game = GameState.create(room.seats, names, room.require30);
+    for (let i = 0; i < room.seats; i += 1) {
+      const gp = room.game.players[i];
+      const p = room.players[i];
+      gp.connected = !!(room.sockets.has(i)) && !p.isBot;
+      gp.isBot = !!p.isBot;
+      gp.userId = p.userId ?? null;
+    }
+    room.state = 'playing';
+    room._statsRecorded = false;
+    room.rematchVotes.clear();
+    room.paused.clear();
+    room.waiting = false;
+    room.turnDeadlineMs = null;
+    room.turnDeadlineFor = null;
+    room._prevTurnByBot = false;
+    room.touch();
+    log.info(`комната ${room.code}: реванш — новая партия`);
+    if (typeof this.onPlay === 'function') this.onPlay(room);
+    return { ok: true, room };
   }
 
   // ------------------------------------------------------------ ходы партии
@@ -740,6 +849,7 @@ class Rooms {
     }
     room.players[seat] = null;
     room.sockets.delete(seat);
+    room.rematchVotes.delete(seat);
     if (room._draftRows) room._draftRows.delete(seat);
     if (room.game) {
       // Иначе место остаётся «живым» в партии: новый человек сядет на него,
@@ -791,6 +901,7 @@ class Rooms {
       room.sockets.delete(seat);
       room.players[seat] = null;
       room.paused.delete(seat);
+      room.rematchVotes.delete(seat);
       if (room.game) {
         room.game.dropPlayer(seat);
         // Выбывший мог быть текущим: чужой дедлайн в отсчёте остался бы.
@@ -818,7 +929,9 @@ class Rooms {
   _cleanupRoom(room) {
     if (room.state === 'playing') {
       if (room.game && room.game.finished) {
-        this._deleteRoom(room, 'партия окончена');
+        // Оконченную партию держим, пока в ней есть живые люди: им ещё
+        // может понадобиться реванш. Последний ушедший удаляет комнату.
+        if (this.humanCount(room) === 0) this._deleteRoom(room, 'партия окончена');
         return;
       }
       const humans = this.humanCount(room);

@@ -510,6 +510,9 @@ class Hub {
         if (room) {
           this.maybeRunBots(room);
           this.broadcastRoom(room, null);
+          // Оконченная партия осталась жива для остальных — обновляем им
+          // счёт голосов за реванш: ушедший больше не участвует.
+          this.broadcastRematch(room);
         }
         break;
       }
@@ -584,6 +587,26 @@ class Hub {
           }, rid);
         }
         this.broadcastRoom(r.room, r.seat);
+        break;
+      }
+
+      case C2S.GAME_REMATCH: {
+        // Голос за реванш. Сначала отвечаем счётом голосов (автору — по
+        // rid, остальным — рассылкой), и только потом, если готовы все,
+        // стартуем новую партию: onPlay разошлёт свежие GAME_STATE.
+        const r = this.rooms.rematchVote(ctx.user);
+        if (!r.ok) {
+          this.reply(ctx, { t: S2C.GAME_ERROR, reason: r.reason }, rid);
+          break;
+        }
+        const room = r.room;
+        const state = this.rooms.rematchStateFor(room, r.seat);
+        this.reply(ctx, { t: S2C.REMATCH_STATE, ...state }, rid);
+        this.broadcastRematch(room, r.seat);
+        if (this.rooms.rematchReady(room)) {
+          const started = this.rooms.startRematch(room);
+          if (!started.ok) log.warn(`комната ${room.code}: реванш не начался: ${started.reason}`);
+        }
         break;
       }
 
@@ -806,9 +829,14 @@ class Hub {
     const wseat = room.game.winner;
     for (let seat = 0; seat < room.game.players.length; seat++) {
       const gp = room.game.players[seat];
-      if (!gp || gp.isBot) continue;
+      if (!gp || gp.isBot || gp.dropped) continue;
+      // Атрибуция — по тому, кто реально держал место в партии, а не по
+      // текущей строке комнаты: гость мог занять место бота, а мог и уйти,
+      // оставив место другому.
       const rp = room.players[seat];
-      const loginCi = rp && rp.userId ? String(rp.userId) : null;
+      const loginCi = gp.userId != null
+        ? String(gp.userId)
+        : (rp && rp.userId != null ? String(rp.userId) : null);
       if (!loginCi) continue;
       try {
         this.db.addResult(loginCi, seat === wseat);
@@ -833,10 +861,14 @@ class Hub {
     // Стартуем не из цепочки: первый бот (если ход сразу за ним) идёт
     // без паузы «бот за ботом».
     room._prevTurnByBot = false;
+    // Хозяин, нажавший «Начать», получает состояние личным ответом на свой
+    // rid; повторная рассылка ему не нужна (лишнее GAME_STATE).
+    const except = room.launchExceptSeat;
+    room.launchExceptSeat = null;
     // Старт: сначала отсчёт (и планирование ботов), потом рассылка —
     // первый кадр партии у всех клиентов уже с живым таймером.
     this.maybeRunBots(room);
-    this.broadcastRoom(room, null);
+    this.broadcastRoom(room, except ?? null);
   }
 
   /**
@@ -1124,6 +1156,23 @@ class Hub {
   sendQueueState(ctx, rid) {
     const q = this.rooms.quickStateFor(ctx.user);
     this.reply(ctx, { t: S2C.QUICK_STATE, queue: q }, rid);
+  }
+
+  /**
+   * Счёт голосов за реванш: каждому живому человеку за столом — своё
+   * представление (you, votes). Шлём и в лобби-состоянии финиша, и после
+   * ухода соперника, чтобы плашка «n/m» не зависала на старом числе.
+   */
+  broadcastRematch(room, except = null) {
+    if (!room || room.state !== 'playing' || !room.game || !room.game.finished) return;
+    for (let seat = 0; seat < room.seats; seat += 1) {
+      const p = room.players[seat];
+      if (!p || p.isBot) continue;
+      if (except !== null && except !== undefined && seat === except) continue;
+      const ctx = this.ctxOfSeat(room, seat);
+      if (!ctx) continue;
+      this.send(ctx, { t: S2C.REMATCH_STATE, ...this.rooms.rematchStateFor(room, seat) });
+    }
   }
 
   /**
