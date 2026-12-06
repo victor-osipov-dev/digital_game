@@ -621,11 +621,12 @@ class Rooms {
 
     g.beginTurn();
     if (!g.applyOps(ops)) {
+      // Причина отказа важна игроку: «нельзя забрать фишку в руку» иначе
+      // выглядело бы как «нельзя переместить эти числа».
+      const reason = g.lastApplyReason || 'Ход отклонён: нельзя переместить эти числа (проверьте, что они ещё на столе)';
+      g.lastApplyReason = '';
       g.rollback();
-      return this._no(
-        'Ход отклонён: нельзя переместить эти числа (проверьте, что они ещё на столе)',
-        room, seat, true,
-      );
+      return this._no(reason, room, seat, true);
     }
     const result = g.endTurn();
     if (!result.ok) {

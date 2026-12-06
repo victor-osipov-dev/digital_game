@@ -88,6 +88,8 @@ class GameState {
     this.lastTurnTileIds = [];
     this.nextRowId = 1;
     this._tx = null;
+    // Причина последнего отказа applyOps (для понятного сообщения клиенту).
+    this.lastApplyReason = '';
   }
 
   // ------------------------------------------------------------ создание
@@ -262,6 +264,7 @@ class GameState {
    */
   setTable(rows) {
     if (this.finished) return false;
+    this.lastApplyReason = '';
     if (!Array.isArray(rows)) return false;
     const hand = this.currentPlayer() ? this.currentPlayer().handIds : null;
     if (hand === null) return false;
@@ -296,8 +299,10 @@ class GameState {
     }
     for (const id of tableStart) {
       if (seen.has(id)) continue;
-      // Исчезнуть сможет только фишка, выложенная самим игроком в этом ходу.
-      if (handStart.has(id)) continue;
+      // Любая фишка, лежавшая на столе до хода, обязана остаться на столе.
+      // Джокер берут только чтобы сразу переложить его в этом же ходу, а не
+      // унести в руку: иначе стол «худеет» бесплатно.
+      this.lastApplyReason = 'Фишку со стола нельзя забрать в руку: джокер нужно выложить в этом же ходу';
       return false;
     }
 

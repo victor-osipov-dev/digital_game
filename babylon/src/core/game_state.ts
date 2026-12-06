@@ -544,7 +544,8 @@ export class GameState {
   }
   // Замена джокера фишкой из руки: фишка встаёт на место джокера, а джокер
   // уходит в руку. Так не нужно сначала забирать джокера и только потом
-  // ставить нужное число — обычный ход в Rummikub.
+  // ставить нужное число — обычный ход в Rummikub. Взятого джокера нельзя
+  // оставить в руке: checkTurn требует выложить его в этом же ходу.
   replaceJoker(tileId: number, rowId: number, jokerId: number): boolean {
     if (this.finished) return false;
     const row = this.rowById(rowId);
@@ -572,7 +573,8 @@ export class GameState {
     row.tiles[jokerIdx] = tile;
     this.turn_placed.push(tile);
     // Джокер, выложенный в этот же ход, перестаёт быть «выложенным»;
-    // взятый со стола джокер просто пополняет руку.
+    // взятый со стола джокер пополняет руку и должен быть выложен обратно
+    // до конца этого хода (checkTurn).
     const placedIdx = this.turn_placed.indexOf(joker);
     if (placedIdx >= 0) this.turn_placed.splice(placedIdx, 1);
     this.players[this.handSeat()].hand.push(joker);
@@ -626,6 +628,15 @@ export class GameState {
     if (this.finished) return failResult(t('Игра окончена'));
     if (this.turn_placed.length === 0) {
       return failResult(t('Выложите хотя бы одно число или возьмите из колоды'));
+    }
+    // Джокер, снятый со стола заменой, берут только чтобы сразу выложить.
+    // Держать его в руке до следующих ходов нельзя: иначе фишка уходит с
+    // поля «бесплатно». Вернуть ход целиком можно кнопкой «Отменить ход».
+    const startHand = new Set(this._snap_hand.map((tile) => tile.id));
+    for (const tile of this.hand()) {
+      if (tile.is_joker && !startHand.has(tile.id)) {
+        return failResult(t('Джокер со стола нужно выложить в этом же ходу'));
+      }
     }
     const status = this.tableStatus();
     if (!status.ok) {
@@ -928,6 +939,16 @@ export class GameState {
       const hi = handP.hand.findIndex((h) => h.id === tp.id);
       if (hi >= 0) handP.hand.splice(hi, 1);
     }
+    // Джокер, снятый со стола заменой, есть только в локальной руке: сервер
+    // о замене ещё не знает. Возвращаем его, иначе предпросмотр теряет фишку
+    // и ход нельзя будет отправить.
+    for (const tile of prev.hand()) {
+      if (!tile.is_joker) continue;
+      if (handP.hand.some((h) => h.id === tile.id)) continue;
+      if (this.table.some((r) => r.tiles.some((t) => t.id === tile.id))) continue;
+      handP.hand.push(tile);
+    }
+    sortTiles(handP.hand);
     this.turn_dirty = true;
     return true;
   }

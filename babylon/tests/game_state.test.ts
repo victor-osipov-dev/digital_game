@@ -43,6 +43,64 @@ describe('GameState', () => {
     expect(validateRow(row.tiles).ok).toBe(true);
   });
 
+  it('не даёт оставить взятого со стола джокера до следующего хода', () => {
+    const state = GameState.create(2, ['Игрок', 'Бот'], false);
+    const blue = (value: number) => CATALOG.find(
+      (tile) => !tile.is_joker && tile.color === BLUE && tile.value === value,
+    )!;
+    const nine = blue(9);
+    const ten = blue(10);
+    const eleven = blue(11);
+    const twelve = blue(12);
+    const joker = CATALOG.find((tile) => tile.is_joker)!;
+    state.players[0].hand = [ten, twelve];
+    const row = state.addRow();
+    row.tiles = [nine, joker, eleven];
+
+    expect(state.replaceJoker(ten.id, row.id, joker.id)).toBe(true);
+    // Джокер в руке, но это ещё не выкладка: завершить ход нельзя.
+    const blocked = state.checkTurn();
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toContain('Джокер');
+
+    // Выложили джокера в этом же ходу — ход закрывается.
+    expect(state.placeFromHand(joker.id, row.id, row.tiles.length)).toBe(true);
+    expect(state.hand().some((tile) => tile.is_joker)).toBe(false);
+    expect(state.checkTurn().ok).toBe(true);
+    expect(state.endTurn().ok).toBe(true);
+  });
+
+  it('предпросмотр сохраняет взятого со стола джокера при обновлении с сервера', () => {
+    const blue = (value: number) => CATALOG.find(
+      (tile) => !tile.is_joker && tile.color === BLUE && tile.value === value,
+    )!;
+    const nine = blue(9);
+    const ten = blue(10);
+    const eleven = blue(11);
+    const twelve = blue(12);
+    const joker = CATALOG.find((tile) => tile.is_joker)!;
+    const setup = (): GameState => {
+      const s = GameState.create(2, ['Я', 'Соперник'], false, 7);
+      s.local_seat = 0;
+      s.current = 0;
+      s.players[0].hand = [ten, twelve];
+      const row = s.addRow();
+      row.tiles = [nine, joker, eleven];
+      return s;
+    };
+    const prev = setup();
+    const row = prev.table[0];
+    expect(prev.replaceJoker(ten.id, row.id, joker.id)).toBe(true);
+
+    // Сервер прислал состояние того же хода: стол ещё исходный, джокера в
+    // руке нет. Предпросмотр обязан сохранить взятого джокера.
+    const next = setup();
+    expect(next.keepLocalTurnFrom(prev)).toBe(true);
+    expect(next.table[0].tiles.map((tile) => tile.id)).toEqual([nine.id, ten.id, eleven.id]);
+    expect(next.hand().map((tile) => tile.id)).toContain(joker.id);
+    expect(next.hand().map((tile) => tile.id)).not.toContain(ten.id);
+  });
+
   it('финиш «на время» возвращает недокладенные фишки в руку', () => {
     const state = GameState.create(2, ['Игрок', 'Бот'], false);
     const before = state.hand().map((tile) => tile.id);

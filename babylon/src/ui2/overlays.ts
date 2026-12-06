@@ -324,6 +324,7 @@ function _openRules(host: import('@babylonjs/gui').Container): void {
   addDemo(ruleArrow('↓', noteFont));
   addCaption(t('Или так: джокер заменяет фишку'));
   addDemo(ruleField([tile(1, RED), tile(2, RED), tile('★', YELLOW, true)], tileH, false, RULE_OK));
+  addCaption(t('Взятый со стола джокер выкладывают в этом же ходу'));
 
   addHead(t('Ряды'));
   addRowGroup(t('Серия из 13 фишек — от 1 до 13'), ruleFieldWrapped(

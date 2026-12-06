@@ -2254,6 +2254,37 @@ test('оконченная комната живёт, пока в ней ест�
   assert.ok(!rooms.rooms.has(room.code), 'ушёл последний — закрыли');
 });
 
+test('джокер со стола нельзя унести в руку до конца хода', () => {
+  assert.ok(accounts.register('jk1', 'secret123', 'Джокер1').ok);
+  assert.ok(accounts.register('jk2', 'secret123', 'Джокер2').ok);
+  const room = playingRoom('jk1', 'jk2');
+  const g = room.game;
+  g.current = 0;
+  const joker = findJoker();
+  const nine = findTile(0, 9);
+  const ten = findTile(0, 10);
+  const eleven = findTile(0, 11);
+  const want = new Set([joker, nine, ten, eleven]);
+  for (const p of g.players) p.handIds = p.handIds.filter((id) => !want.has(id));
+  g.deck.ids = g.deck.ids.filter((id) => !want.has(id));
+  g.players[0].handIds.push(ten);
+  const row = g.addRow();
+  row.tileIds = [nine, joker, eleven];
+
+  // Замена без джокера на столе: он якобы остался в руке — отказ.
+  const bad = g.applyOps([{
+    op: 'set_table', rows: [{ id: row.id, tiles: [nine, ten, eleven] }],
+  }]);
+  assert.strictEqual(bad, false, 'джокер нельзя забрать в руку');
+  assert.ok(String(g.lastApplyReason).includes('джокер'), g.lastApplyReason);
+
+  // Тот же ход, но джокер переложен в конец ряда — принято.
+  const good = g.applyOps([{
+    op: 'set_table', rows: [{ id: row.id, tiles: [nine, ten, eleven, joker] }],
+  }]);
+  assert.strictEqual(good, true, 'джокер остался на столе в этом же ходу');
+});
+
 test('победный ход начисляет победу и партию ровно один раз', () => {
   assert.ok(accounts.register('dblwin', 'secret123', 'ДаблПобеда').ok);
   assert.ok(accounts.register('dbllose', 'secret123', 'ДаблВторой').ok);
