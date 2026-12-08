@@ -7,7 +7,8 @@ const KEY = 'dg.settings';
 // Версия схемы настроек. v2: локальный дефолт — один человек против ботов,
 // а статистика разделена на локальную и сетевую (серверную).
 // v5: ежедневный вход и лучшая серия за ход.
-const SETTINGS_VERSION = 8;
+// v9: раздельная громкость музыки и звуковых эффектов.
+const SETTINGS_VERSION = 9;
 
 export type { LangCode };
 
@@ -33,6 +34,9 @@ export interface Settings {
   /** Язык площадки, при котором был сохранён lang (нужен, чтобы заметить смену в SDK). */
   lang_platform: string | null;
   sound: boolean;
+  /** Громкость музыки и эффектов, 0…100 (независимо от выключателя звука). */
+  music_volume: number;
+  sfx_volume: number;
   player_count: number;
   require_30: boolean;
   player_names: string[];
@@ -77,6 +81,12 @@ function clampi(v: number, lo: number, hi: number): number {
   return Math.min(Math.max(v, lo), hi);
 }
 
+/** Процент громкости: целое 0…100, иначе значение по умолчанию. */
+function volumePct(v: unknown, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? clampi(Math.round(n), 0, 100) : fallback;
+}
+
 /** Ширина экрана, начиная с которой считаем устройство компьютером. */
 const DESKTOP_MIN_WIDTH = 900;
 /** Значения, которые мог выставить автодефолт: «Средний» и «Максимум». */
@@ -101,6 +111,8 @@ function defaults(): Settings {
     lang: 'ru' as LangCode,
     lang_platform: null,
     sound: true,
+    music_volume: 100,
+    sfx_volume: 100,
     player_count: MIN_PLAYERS,
     require_30: false,
     player_names: [t('Вы'), t('Клара')],
@@ -190,6 +202,8 @@ export function loadSettings(): Settings {
     lang,
     lang_platform: sdkLang ? sdkLang.toLowerCase().slice(0, 2) : null,
     sound: typeof parsed.sound === 'boolean' ? parsed.sound : d.sound,
+    music_volume: volumePct(parsed.music_volume, d.music_volume),
+    sfx_volume: volumePct(parsed.sfx_volume, d.sfx_volume),
     player_count: playerCount,
     require_30: typeof parsed.require_30 === 'boolean' ? parsed.require_30 : d.require_30,
     player_names: Array.isArray(parsed.player_names) ? parsed.player_names.map(String) : [...d.player_names],

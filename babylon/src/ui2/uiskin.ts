@@ -6,6 +6,7 @@ import {
   InputText,
   Rectangle,
   ScrollViewer,
+  Slider,
   StackPanel,
   TextBlock,
 } from '@babylonjs/gui';
@@ -1364,12 +1365,100 @@ export function checkboxRow(label: string, checked: boolean, opts: CheckRowOpts)
   return { root: row, setChecked: (v: boolean) => { cb.isChecked = v; } };
 }
 
+export interface SliderRowOpts {
+  fontSize: number;
+  /** Цвет заполненной части и ползунка. */
+  color?: string;
+  /** Цвет незаполненной дорожки. */
+  track?: string;
+  height?: number;
+  /** Живое изменение (во время перетаскивания) — для звука. */
+  onChange?: (v: number) => void;
+  /** Отпустили ползунок — можно сохранять настройку. */
+  onCommit?: (v: number) => void;
+}
+
+/**
+ * Строка «подпись + процент» и ползунок 0…100 под ней.
+ * Подпись сверху, а не сбоку: при крупном тексте длинные названия не
+ * влезают в узкую колонку рядом с дорожкой.
+ */
+export function sliderRow(
+  label: string,
+  value: number,
+  opts: SliderRowOpts,
+): { root: StackPanel; setValue: (v: number) => void; getValue: () => number } {
+  let current = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  const root = new StackPanel('srow');
+  root.isVertical = true;
+  root.width = '100%';
+  root.spacing = 2;
+
+  const headH = Math.max(20, Math.round(opts.fontSize * 1.5));
+  const head = new Container('srowHead');
+  head.width = '100%';
+  head.height = px(headH);
+  const lbl = mkLabel(label, {
+    fontSize: opts.fontSize,
+    height: '100%',
+    align: 'left',
+    hAlign: 'left',
+    noWrap: true,
+  });
+  lbl.width = '72%';
+  const val = mkLabel(`${current}%`, {
+    fontSize: opts.fontSize,
+    height: '100%',
+    align: 'right',
+    hAlign: 'right',
+    noWrap: true,
+  });
+  val.width = '28%';
+  head.addControl(lbl);
+  head.addControl(val);
+  root.addControl(head);
+
+  const slider = new Slider('srowSlider');
+  slider.minimum = 0;
+  slider.maximum = 100;
+  slider.value = current;
+  slider.width = '100%';
+  slider.height = px(opts.height ?? 26);
+  slider.thumbWidth = px(18);
+  slider.barOffset = px(3);
+  slider.isThumbCircle = true;
+  slider.color = opts.color ?? SKIN.gold;
+  slider.background = opts.track ?? '#FFFFFF33';
+  slider.borderColor = '#00000000';
+  slider.thumbColor = '#FFFFFF';
+  slider.isPointerBlocker = true;
+  // Шаг 1 %: проценты — целые, дробные доли не нужны.
+  slider.step = 1;
+  root.addControl(slider);
+
+  const apply = (v: number): void => {
+    current = Math.max(0, Math.min(100, Math.round(v)));
+    val.text = `${current}%`;
+    opts.onChange?.(current);
+  };
+  slider.onValueChangedObservable.add((v: number) => apply(v));
+  slider.onPointerUpObservable.add(() => opts.onCommit?.(current));
+  // Тап по дорожке тоже меняет значение: onValueChanged сработает сам.
+  return {
+    root,
+    setValue: (v: number) => {
+      current = Math.max(0, Math.min(100, Math.round(v)));
+      slider.value = current;
+      val.text = `${current}%`;
+    },
+    getValue: () => current,
+  };
+}
+
 export interface DropOpt {
   label: string;
   value: string;
-}
-
-// Кастомный dropdown: кнопка OptionButton + попап-список поверх экрана
+}// Кастомный dropdown: кнопка OptionButton + попап-список поверх экрана
 // (в @babylonjs/gui v8 выпадающих списков нет).
 export interface DropdownHandle {
   root: StackPanel;

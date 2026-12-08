@@ -6,16 +6,29 @@
 // внутриигрового переключателя и учитывается аудиоменеджером.
 
 import { platform } from '../platform';
-import { setSdkAudioEnabled, setSoundEnabled, unlockAudio } from './audio';
+import {
+  setMusicVolume,
+  setSdkAudioEnabled,
+  setSfxVolume,
+  setSoundEnabled,
+  unlockAudio,
+} from './audio';
 
 export function applySoundPreference(enabled: boolean): void {
   setSoundEnabled(enabled);
   platform.setAudioEnabled(enabled);
 }
 
+/** Раздельная громкость музыки и эффектов (0…100 из настроек). */
+export function applyVolumePreferences(musicVolume: number, sfxVolume: number): void {
+  setMusicVolume(musicVolume / 100);
+  setSfxVolume(sfxVolume / 100);
+}
+
 /** Вызывается после initPlatform() и загрузки настроек. */
-export function initSound(enabled: boolean): void {
+export function initSound(enabled: boolean, musicVolume = 100, sfxVolume = 100): void {
   setSoundEnabled(enabled);
+  applyVolumePreferences(musicVolume, sfxVolume);
   setSdkAudioEnabled(platform.isAudioEnabled());
   platform.onAudioChange((value) => setSdkAudioEnabled(value));
   platform.setAudioEnabled(enabled);

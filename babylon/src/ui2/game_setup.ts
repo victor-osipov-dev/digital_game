@@ -34,13 +34,14 @@ import {
   onInputBlur,
   px,
   setInputMaxLength,
+  sliderRow,
   softPanel,
 } from './uiskin';
 import { avatarTexture, menuIconTexture } from './skin_art';
 import type { MenuIconName } from './skin_art';
 import { botCharacterFor } from '../core/meta';
 import { viewHeight, viewWidth } from './viewport';
-import { applySoundPreference } from '../core/sound';
+import { applySoundPreference, applyVolumePreferences } from '../core/sound';
 import { isSoundEnabled, setSoundEnabled } from '../core/audio';
 
 type Host = import('@babylonjs/gui').Container;
@@ -506,6 +507,50 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
     setSoundEnabled(v);
     applySoundPreference(v);
   });
+
+  // ===== громкость музыки и эффектов =====
+  const applyVolumes = (): void => applyVolumePreferences(S.music_volume, S.sfx_volume);
+  const volumeRow = (
+    label: string,
+    value: number,
+    onLive: (v: number) => void,
+    onCommit: (v: number) => void,
+  ): void => {
+    const cardH = Math.max(64, Math.ceil(rowFont * 3.4));
+    const card = softPanel({
+      bg: SETUP.card,
+      border: SETUP.cardBorder,
+      thickness: 1,
+      corner: 14,
+      height: cardH,
+    });
+    card.root.width = '100%';
+    list.addControl(card.root);
+    const sl = sliderRow(label, value, {
+      fontSize: rowFont,
+      color: SETUP.gold,
+      track: '#FFFFFF22',
+      height: 24,
+      onChange: onLive,
+      onCommit,
+    });
+    sl.root.width = px(contentWidth - 24);
+    sl.root.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
+    sl.root.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+    card.root.addControl(sl.root);
+  };
+  volumeRow(
+    t('Музыка'),
+    S.music_volume,
+    (v) => { S.music_volume = v; applyVolumes(); },
+    (v) => { S.music_volume = v; saveSettings({ music_volume: v }); },
+  );
+  volumeRow(
+    t('Эффекты'),
+    S.sfx_volume,
+    (v) => { S.sfx_volume = v; applyVolumes(); },
+    (v) => { S.sfx_volume = v; saveSettings({ sfx_volume: v }); },
+  );
 
   // ===== варианты: сложность, текст, карточки, язык =====
   const optionRow = (

@@ -1,7 +1,7 @@
 import { Container, Control, Ellipse, Image as GuiImage, Rectangle, ScrollViewer, StackPanel, TextBlock } from '@babylonjs/gui';
 import { t } from '../core/lang';
 import { fs, fsCapped, loadSettings, saveSettings } from '../core/settings';
-import { applySoundPreference } from '../core/sound';
+import { applySoundPreference, applyVolumePreferences } from '../core/sound';
 import { TEXT_SCALE_NAMES, TILE_SIZE_NAMES } from '../core/settings';
 import { BLACK, BLUE, ORANGE, RED, YELLOW, colorHex } from '../core/tile';
 import {
@@ -19,6 +19,7 @@ import {
   mkLabel,
   modalOverlay,
   SKIN,
+  sliderRow,
   softPanel,
   px,
 } from './uiskin';
@@ -633,6 +634,28 @@ export function openSettingsOverlay(
   });
   chkSound.root.horizontalAlignment = 0;
   fields.addControl(chkSound.root);
+  // Громкость — отдельно для музыки и эффектов. Значение применяется на
+  // ходу перетаскивания, сохраняется при отпускании: иначе каждое движение
+  // ползунка писало бы localStorage десятки раз в секунду.
+  const setMusicVol = (v: number): void => { S.music_volume = v; };
+  const setSfxVol = (v: number): void => { S.sfx_volume = v; };
+  const applyVolumes = (): void => applyVolumePreferences(S.music_volume, S.sfx_volume);
+  const volMusic = sliderRow(t('Музыка'), S.music_volume, {
+    fontSize: fieldFont,
+    color: SKIN.gold,
+    onChange: (v) => { setMusicVol(v); applyVolumes(); },
+    onCommit: (v) => { setMusicVol(v); saveSettings({ music_volume: v }); },
+  });
+  volMusic.root.width = '100%';
+  fields.addControl(volMusic.root);
+  const volSfx = sliderRow(t('Эффекты'), S.sfx_volume, {
+    fontSize: fieldFont,
+    color: SKIN.gold,
+    onChange: (v) => { setSfxVol(v); applyVolumes(); },
+    onCommit: (v) => { setSfxVol(v); saveSettings({ sfx_volume: v }); },
+  });
+  volSfx.root.width = '100%';
+  fields.addControl(volSfx.root);
   const close = mkButton(t('Закрыть'), { fontSize: fs(16), height: closeHeight, width: Math.min(180, contentWidth), theme: BUTTON_STYLE.green });
   close.onPointerUpObservable.add(() => {
     closeOv();

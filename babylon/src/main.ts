@@ -1,10 +1,10 @@
 import { ArcRotateCamera, Engine, Scene, Vector3 } from '@babylonjs/core';
-import { setAdMuted } from './core/audio';
+import { setAdMuted, setPageMuted } from './core/audio';
 import { preloadPersist } from './core/persist';
 import { loadSettings } from './core/settings';
 import { loadProgress, flushProgress } from './core/progress';
 import { restorePurchases, syncAchievements } from './core/meta';
-import { initSound } from './core/sound';
+import { initSound, unlockGameAudio } from './core/sound';
 import { initPlatform, platform } from './platform';
 import { App } from './ui/app';
 
@@ -40,8 +40,12 @@ async function main(): Promise<void> {
   // Достижения за уже сыгранные партии: у старых сохранений статистика есть,
   // а наград ещё нет. Начисляем то, что можно проверить по сохранённым данным.
   syncAchievements();
-  initSound(settings.sound);
-  const app = new App(scene, canvas);
+  initSound(settings.sound, settings.music_volume, settings.sfx_volume);
+  // Браузер разрешает звук только из жеста. Кнопки разблокируют его сами,
+  // но тап не всегда попадает в кнопку (карточка режима, ползунок), а после
+  // фонового сна iOS контекст может снова уснуть — поэтому пробуем на каждом
+  // касании: повторные вызовы дешёвые (ресурсы уже загружены).
+  document.addEventListener('pointerdown', unlockGameAudio);  const app = new App(scene, canvas);
   (window as unknown as Record<string, unknown>).__app = app;
 
   // Колесо над игрой не должно прокручивать страницу-хост. Babylon слушает
@@ -54,6 +58,11 @@ async function main(): Promise<void> {
     if (event.ctrlKey) return;
     event.preventDefault();
   }, { passive: false });
+
+  // Долгое нажатие и правый клик по полю игры не должны открывать системное
+  // меню или выделение: требования Яндекс Игр 1.6.1.8 и 1.6.2.7, полезно и
+  // на остальных площадках.
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
   // Canvas может изменить размер без события window.resize: fullscreen
   // разворачивает iframe/контейнер на весь экран, а само окно сайта
@@ -97,9 +106,17 @@ async function main(): Promise<void> {
     platform.gameReady();
   });
 
-  // Вкладка скрыта/свернута — игровой процесс останавливается для площадки.
-  // При возврате возобновляем, только если партия реально идёт.
+  // Потеря фокуса/скрытие вкладки: игра встаёт на паузу, а звук полностью
+  // замолкает — требование Яндекс Игр 1.3, и то же правило действует на
+  // остальных площадках. Возврат фокуса возобновляет и то и другое.
+  let pageHidden = document.hidden;
+  let windowBlurred = false;
+  const syncPageMute = (): void => setPageMuted(pageHidden || windowBlurred);
+  syncPageMute();
+
   document.addEventListener('visibilitychange', () => {
+    pageHidden = document.hidden;
+    syncPageMute();
     if (document.hidden) {
       platform.gameplayStop();
       app.pauseGame();
@@ -110,13 +127,24 @@ async function main(): Promise<void> {
     }
   });
   window.addEventListener('blur', () => {
+    windowBlurred = true;
+    syncPageMute();
     app.pauseGame();
     platform.gameplayStop();
   });
   window.addEventListener('focus', () => {
+    windowBlurred = false;
+    syncPageMute();
     app.resumeGame();
     if (app.isPlaying()) platform.gameplayStart();
   });
+  // Если браузер не прислал focus (бывает в iframe на мобильных), любой тап
+  // по игре означает, что окно снова активно: снимаем глушение по фокусу.
+  document.addEventListener('pointerdown', () => {
+    if (!windowBlurred) return;
+    windowBlurred = false;
+    syncPageMute();
+  }, { capture: true });
   window.addEventListener('beforeunload', () => flushProgress());
 
   // Платформенные события паузы/возобновления: платформа сама сообщает о

@@ -122,6 +122,8 @@ const EN: Record<string, string> = {
   'Первый ход: от 30': 'First turn: 30+',
   'Анимация бота': 'Bot animation',
   'Звук': 'Sound',
+  'Музыка': 'Music',
+  'Эффекты': 'Effects',
   'Текст:': 'Text:',
   'Карточки:': 'Tiles:',
   'Сложность ботов:': 'Bot difficulty:',

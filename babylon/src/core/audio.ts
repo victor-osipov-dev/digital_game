@@ -1,8 +1,13 @@
-// Звук игры: короткие синтезированные эффекты через WebAudio.
+// Звук игры: короткие синтезированные эффекты через WebAudio и фоновая
+// музыка отдельным <audio>-потоком.
 //
-// Ассетов в проекте нет, поэтому все звуки генерируются на лету. Модуль не
-// импортирует платформенный слой (иначе получился бы цикл): площадка сообщает
-// о своём mute через setSdkAudioEnabled(), а реклама — через setAdMuted().
+// Музыка не декодируется в AudioBuffer: пять треков по несколько минут дали
+// бы сотни мегабайт PCM в памяти телефона. Браузерный <audio> стримит файл и
+// сам управляет буфером, а нам остаётся громкость и переключение треков.
+//
+// Модуль не импортирует платформенный слой (иначе получился бы цикл):
+// площадка сообщает о своём mute через setSdkAudioEnabled(), а реклама —
+// через setAdMuted().
 //
 // Итоговое состояние: пользовательская настройка && разрешение SDK && не реклама.
 // Так требование «звук выключается при рекламе» и «настройка площадки важнее
@@ -10,27 +15,53 @@
 
 type SoundKind = 'click' | 'place' | 'draw' | 'turn' | 'win' | 'lose';
 
-// Ассеты Playgama: фоновая музыка и эффекты из public/audio/*.mp3.
-// Если файлов нет (другие сборки), эффекты играют синтезированными тонами.
+// Ассеты Playgama: эффекты из public/audio/*.mp3. Если файлов нет (другие
+// сборки), эффекты играют синтезированными тонами.
 const MP3_FILES: Partial<Record<SoundKind, string>> = {
   click: 'audio/click.mp3',
   place: 'audio/place.mp3',
   win: 'audio/win.mp3',
   lose: 'audio/lose.mp3',
 };
-const MUSIC_FILE = 'audio/music.mp3';
-const MUSIC_VOLUME = 0.32;
+
+// Плейлист фоновой музыки. Порядок задаёт настроение: спокойное начало,
+// затем более плотные треки. Треки играют по кругу без повторов подряд.
+const MUSIC_FILES = [
+  'audio/music/01-friendly-competition.mp3',
+  'audio/music/02-strategic-board.mp3',
+  'audio/music/03-club-riddle.mp3',
+  'audio/music/04-space-jazz.mp3',
+  'audio/music/05-electro-disco.mp3',
+];
+// Базовая громкость музыки при ползунке на 100 %.
+const MUSIC_BASE_VOLUME = 0.32;
+// Базовая громкость эффектов при ползунке на 100 %.
+const SFX_BASE_VOLUME = 0.18;
 
 let userEnabled = true;
 let sdkEnabled = true;
 let adMuted = false;
+// Вкладка скрыта или окно потеряло фокус. Отдельно от рекламы: возврат
+// фокуса не должен включать звук, если площадка всё ещё держит mute, и
+// наоборот. Требование Яндекс Игр 1.3 — звук останавливается при потере
+// фокуса; то же поведение полезно на всех площадках.
+let pageMuted = false;
+let musicVolume = 1;
+let sfxVolume = 1;
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let musicGain: GainNode | null = null;
-let musicSource: AudioBufferSourceNode | null = null;
-let musicBuffer: AudioBuffer | null = null;
 const sfxBuffers = new Map<SoundKind, AudioBuffer>();
 let assetsLoading = false;
+let assetsLoaded = false;
+let musicEl: HTMLAudioElement | null = null;
+// Музыка проходит через WebAudio-усилитель: на iOS свойство audio.volume
+// игнорируется, и ползунок громкости без GainNode не работал бы.
+let musicGain: GainNode | null = null;
+let musicTrack = 0;
+let musicFailures = 0;
+// До первого жеста браузер всё равно не даст звук, поэтому и музыку не
+// скачиваем: 2 МБ трафика на старте без нажатия игроку не нужны.
+let audioUnlocked = false;
 
 function audioContextCtor(): typeof AudioContext | null {
   try {
@@ -52,11 +83,8 @@ function ensureContext(): AudioContext | null {
   try {
     ctx = new Ctor();
     master = ctx.createGain();
-    master.gain.value = 0.18;
+    master.gain.value = SFX_BASE_VOLUME * sfxVolume;
     master.connect(ctx.destination);
-    musicGain = ctx.createGain();
-    musicGain.gain.value = 0;
-    musicGain.connect(master);
   } catch {
     ctx = null;
     master = null;
@@ -76,57 +104,117 @@ async function loadBuffer(url: string): Promise<AudioBuffer | null> {
   }
 }
 
-/** Ленивая загрузка mp3: только после первого жеста игрока. */
+/** Ленивая загрузка эффектов: только после первого жеста игрока. */
 async function loadAssets(): Promise<void> {
-  if (assetsLoading || !ensureContext()) return;
+  if (assetsLoaded || assetsLoading || !ensureContext()) return;
   assetsLoading = true;
   const kinds = Object.keys(MP3_FILES) as SoundKind[];
-  const buffers = await Promise.all([
-    loadBuffer(MUSIC_FILE),
-    ...kinds.map((kind) => loadBuffer(MP3_FILES[kind]!)),
-  ]);
-  musicBuffer = buffers[0];
+  const buffers = await Promise.all(kinds.map((kind) => loadBuffer(MP3_FILES[kind]!)));
   kinds.forEach((kind, i) => {
-    const buffer = buffers[i + 1];
+    const buffer = buffers[i];
     if (buffer) sfxBuffers.set(kind, buffer);
   });
+  assetsLoaded = true;
   assetsLoading = false;
+}
+
+/** Потоковый элемент музыки: создаётся один раз и переживает смену треков. */
+function ensureMusicElement(): HTMLAudioElement | null {
+  if (musicEl) return musicEl;
+  try {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    const el = new Audio();
+    el.preload = 'auto';
+    el.addEventListener('ended', () => nextMusicTrack());
+    el.addEventListener('playing', () => { musicFailures = 0; });
+    el.addEventListener('error', () => {
+      // Битая ссылка/пропавший файл не должны оставить игру без музыки:
+      // пробуем следующий трек, но после трёх сбоев подряд замолкаем,
+      // чтобы не долбить сеть по кругу.
+      musicFailures += 1;
+      if (!audible() || musicFailures > MUSIC_FILES.length) return;
+      window.setTimeout(() => nextMusicTrack(), 800);
+    });
+    el.src = musicUrl(musicTrack);
+    // Громкостью управляет GainNode (см. applyMusic), поэтому сам элемент
+    // держим на 100 %: на iOS volume всё равно не применяется.
+    const c = ensureContext();
+    if (c) {
+      try {
+        const source = c.createMediaElementSource(el);
+        musicGain = c.createGain();
+        musicGain.gain.value = 0;
+        source.connect(musicGain);
+        musicGain.connect(c.destination);
+        el.volume = 1;
+      } catch {
+        // Нет WebAudio для элемента — останется прямое управление volume.
+        musicGain = null;
+      }
+    }
+    musicEl = el;
+    return el;
+  } catch {
+    return null;
+  }
+}
+
+function musicUrl(index: number): string {
+  return new URL(MUSIC_FILES[index] ?? MUSIC_FILES[0], document.baseURI).href;
+}
+
+function nextMusicTrack(): void {
+  const el = ensureMusicElement();
+  if (!el) return;
+  musicTrack = (musicTrack + 1) % MUSIC_FILES.length;
+  try {
+    el.src = musicUrl(musicTrack);
+  } catch {
+    return;
+  }
   applyMusic();
 }
 
-/** Фоновая музыка играет только при audible() и когда ассеты загружены. */
+/** Фоновая музыка: играет только при audible() и ненулевой громкости. */
 function applyMusic(): void {
-  const c = ctx;
-  if (!c || !musicGain || !musicBuffer) return;
-  try {
-    if (!audible()) {
-      if (musicSource) {
-        musicSource.loop = false;
-        try { musicSource.stop(); } catch { /* уже остановлен */ }
-        musicSource = null;
-      }
-      musicGain.gain.setTargetAtTime(0, c.currentTime, 0.08);
-      return;
+  if (!audioUnlocked) return;
+  if (!audible() || musicVolume <= 0) {
+    // Не создаём <audio> ради загрузки трека, который сейчас не нужен.
+    if (musicEl && !musicEl.paused) musicEl.pause();
+    return;
+  }
+  const el = ensureMusicElement();
+  if (!el) return;
+  // Контекст мог уснуть в фоне: будим его перед стартом (жест уже был).
+  if (ctx && ctx.state === 'suspended') {
+    void ctx.resume().catch(() => {});
+  }
+  const target = Math.min(1, MUSIC_BASE_VOLUME * musicVolume);
+  if (musicGain && ctx) {
+    try {
+      musicGain.gain.setTargetAtTime(target, ctx.currentTime, 0.12);
+    } catch {
+      musicGain.gain.value = target;
     }
-    if (!musicSource) {
-      const src = c.createBufferSource();
-      src.buffer = musicBuffer;
-      src.loop = true;
-      src.connect(musicGain);
-      src.onended = () => {
-        if (musicSource === src) musicSource = null;
-      };
-      src.start();
-      musicSource = src;
+  } else {
+    try {
+      el.volume = target;
+    } catch {
+      /* некоторые WebView игнорируют громкость до старта */
     }
-    musicGain.gain.setTargetAtTime(MUSIC_VOLUME, c.currentTime, 0.4);
-  } catch {
-    /* музыка не критична */
+  }
+  if (el.paused) {
+    const started = el.play();
+    if (started && typeof started.catch === 'function') {
+      // Автоплей до первого жеста браузер отклоняет — это нормально:
+      // unlockAudio() повторит попытку на следующем нажатии.
+      started.catch(() => {});
+    }
   }
 }
 
 function audible(): boolean {
-  return userEnabled && sdkEnabled && !adMuted;
+  return userEnabled && sdkEnabled && !adMuted && !pageMuted;
 }
 
 /** Пользовательская настройка звука (кнопка в меню/настройках). */
@@ -156,6 +244,36 @@ export function setAdMuted(muted: boolean): void {
   applyMusic();
 }
 
+/**
+ * Вкладка скрыта или окно потеряло фокус: музыка и эффекты замолкают.
+ * Вызывается браузерными событиями в main.ts, поэтому работает одинаково
+ * на всех площадках.
+ */
+export function setPageMuted(muted: boolean): void {
+  if (pageMuted === muted) return;
+  pageMuted = muted;
+  if (muted) stopAll();
+  applyMusic();
+}
+
+/** Громкость музыки 0…1 (ползунок в настройках). */
+export function setMusicVolume(volume: number): void {
+  musicVolume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+  applyMusic();
+}
+
+/** Громкость эффектов 0…1 (ползунок в настройках). */
+export function setSfxVolume(volume: number): void {
+  sfxVolume = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+  const c = ctx;
+  if (!c || !master) return;
+  try {
+    master.gain.setTargetAtTime(SFX_BASE_VOLUME * sfxVolume, c.currentTime, 0.05);
+  } catch {
+    master.gain.value = SFX_BASE_VOLUME * sfxVolume;
+  }
+}
+
 /** Итоговое состояние — учитывает и настройку игрока, и SDK, и рекламу. */
 export function isAudible(): boolean {
   return audible();
@@ -173,27 +291,15 @@ async function resumeContext(): Promise<void> {
 
 function stopAll(): void {
   try {
+    if (musicEl && !musicEl.paused) musicEl.pause();
     // Быстрый способ оборвать уже запланированные ноты: пересоздаём мастер.
     if (ctx && master) {
       master.gain.cancelScheduledValues(ctx.currentTime);
       master.gain.setValueAtTime(0, ctx.currentTime);
       master.disconnect();
       master = ctx.createGain();
-      master.gain.value = 0.18;
+      master.gain.value = SFX_BASE_VOLUME * sfxVolume;
       master.connect(ctx.destination);
-    }
-    if (ctx && musicSource) {
-      musicSource.loop = false;
-      try { musicSource.stop(); } catch { /* уже остановлен */ }
-      musicSource = null;
-    }
-    if (ctx && musicGain) {
-      musicGain.gain.cancelScheduledValues(ctx.currentTime);
-      musicGain.gain.setValueAtTime(0, ctx.currentTime);
-      musicGain.disconnect();
-      musicGain = ctx.createGain();
-      musicGain.gain.value = 0;
-      if (master) musicGain.connect(master);
     }
   } catch {
     /* ignore */
@@ -276,10 +382,14 @@ export function play(kind: SoundKind): void {
   }
 }
 
-/** Разбудить AudioContext из пользовательского жеста (первый тап). */
+/** Разбудить AudioContext и музыку из пользовательского жеста (первый тап). */
 export function unlockAudio(): void {
+  audioUnlocked = true;
   void resumeContext();
   void loadAssets();
+  // Браузер разрешает звук только из жеста: каждая попытка тапа — шанс
+  // запустить музыку, если предыдущая была отклонена автоплеем.
+  applyMusic();
 }
 
 /** Алиас для кода, использовавшего сfx() до объединения аудио-модулей. */
