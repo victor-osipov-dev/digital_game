@@ -13,6 +13,7 @@ import type { MenuHost, OfflineHost, OnlineStats, ScreenName, StartMode } from '
 import { GameEnvelope, RoomLobbyView } from '../net/protocol';
 import { endInputSession, installGlobalTouchGuard, isInputSessionActive, onInputSessionEnd } from '../ui2/uiskin';
 import { platform, withInterstitial } from '../platform';
+import { viewWidth } from '../ui2/viewport';
 
 /** Реклама перед первой партией за сессию вкладки (пре-ролл). */
 function preGameAdDue(): boolean {
@@ -54,6 +55,11 @@ export class App implements MenuHost, OfflineHost {
     readonly canvas: HTMLCanvasElement,
   ) {
     this.adt = AdvancedDynamicTexture.CreateFullscreenUI('ui', true, scene);
+    // Движок рендерит холст в физических пикселях (DPR телефона), а GUI
+    // строит координаты в логических CSS-пикселях. idealWidth задаёт эту
+    // логическую ширину: Babylon сам умножает px и размеры шрифтов на
+    // отношение физической ширины к ней.
+    this.adt.idealWidth = Math.max(1, viewWidth());
     // Частичная перерисовка (инвалидация прямоугольниками) в Babylon GUI
     // ненадёжна для прокручиваемого стола: при листании длинного стола, при
     // перетаскивании фишки и на максимальном размере фишек перерисовывалась
@@ -183,6 +189,9 @@ export class App implements MenuHost, OfflineHost {
   }
 
   relayout(): void {
+    // Ширина логической системы координат GUI: при повороте телефона и
+    // fullscreen она меняется, а вместе с ней — масштаб px и шрифтов.
+    this.adt.idealWidth = Math.max(1, viewWidth());
     // Пока игрок печатает, экран не пересобираем: на телефоне открытие
     // клавиатуры меняет высоту canvas, а пересборка уничтожила бы поле
     // вместе с фокусом и кареткой. Вернёмся к ней после конца ввода.

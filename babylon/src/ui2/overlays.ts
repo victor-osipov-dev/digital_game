@@ -30,6 +30,7 @@ import {
   IAP_ENABLED,
   SHOP_ITEMS,
   achievementProgress,
+  addCoins,
   addOwned,
   applyItem,
   clearItem,
@@ -45,11 +46,22 @@ import {
 } from '../core/meta';
 import { dailyModifier } from '../core/daily';
 import { platform } from '../platform';
-import { tableMatTexture, themeById, tileTexture, TilePalette } from './skin_art';
+import { tableMatTexture, menuIconTexture, themeById, tileTexture, TilePalette } from './skin_art';
 
 // Полноэкранные модалки, общие для меню и игры: правила и настройки.
 
 type Host = StackPanel | import('@babylonjs/gui').Container | import('@babylonjs/gui').Rectangle;
+
+// Локальный dev-просмотр: на площадках без рекламы бонус всё равно нужно
+// видеть и проверять, поэтому в превью показываем его и имитируем rewarded.
+function localPreview(): boolean {
+  try {
+    if (import.meta.env?.DEV) return true;
+    return /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(window.location.hostname);
+  } catch {
+    return false;
+  }
+}
 
 // Мини-изображение фишки и ряда делается теми же прямоугольниками и цифрами,
 // что и настоящие карточки на столе — без картинок и внешних ассетов.
@@ -815,6 +827,113 @@ export function openShopOverlay(parent: Host, onChanged: () => void): void {
   const rebuild = (): void => {
     list.clearControls();
     const S = loadSettings();
+    // Реклама за награду: на площадках с rewarded, а в локальном превью —
+    // всегда, чтобы блок можно было увидеть и проверить.
+    if (platform.supportsRewarded || platform.supportsRewardedByDesign || localPreview()) {
+      const bonusH = 118;
+      const bonus = softPanel({
+        bg: '#2A2410E6',
+        border: '#FFD54F99',
+        thickness: 2,
+        corner: 12,
+        height: bonusH,
+      });
+      bonus.root.width = '100%';
+      list.addControl(bonus.root);
+
+      const coinIcon = new GuiImage('shopAdCoin', menuIconTexture('coin', '#FFD54F', 48));
+      coinIcon.width = px(24);
+      coinIcon.height = px(24);
+      coinIcon.stretch = GuiImage.STRETCH_FILL;
+      coinIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+      coinIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      coinIcon.left = px(14);
+      coinIcon.top = px(12);
+      coinIcon.isHitTestVisible = false;
+      bonus.root.addControl(coinIcon);
+
+      const bonusTitle = mkLabel(t('+100 монет'), {
+        color: '#FFD54F',
+        fontSize: fsCapped(18, 1),
+        width: contentWidth - 58,
+        height: Math.ceil(fsCapped(18, 1) * 1.3),
+        align: 'left',
+        hAlign: 'left',
+        vAlign: 'top',
+        noWrap: true,
+      });
+      bonusTitle.fontWeight = 'bold';
+      bonusTitle.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      bonusTitle.left = px(44);
+      bonusTitle.top = px(9);
+      bonusTitle.isHitTestVisible = false;
+      bonus.root.addControl(bonusTitle);
+
+      const bonusDesc = mkLabel(t('За просмотр рекламы'), {
+        color: '#E3D3A8',
+        fontSize: fsCapped(12, 1),
+        width: contentWidth - 58,
+        height: Math.ceil(fsCapped(12, 1) * 1.4),
+        align: 'left',
+        hAlign: 'left',
+        vAlign: 'top',
+        noWrap: true,
+      });
+      bonusDesc.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      bonusDesc.left = px(44);
+      bonusDesc.top = px(38);
+      bonusDesc.isHitTestVisible = false;
+      bonus.root.addControl(bonusDesc);
+
+      const watchLabel = t('Смотреть видео');
+      const watch = mkButton(watchLabel, {
+        height: 40,
+        width: contentWidth - 28,
+        fontSize: fs(14),
+        corner: 9,
+        theme: BUTTON_STYLE.green,
+      });
+      watch.verticalAlignment = Control.VERTICAL_ALIGNMENT_BOTTOM;
+      watch.top = px(-12);
+      // Иконка видео прямо на кнопке: сразу понятно, что это rewarded.
+      const videoIcon = new GuiImage('shopAdVideo', menuIconTexture('video', '#FFFFFF', 48));
+      videoIcon.width = px(20);
+      videoIcon.height = px(20);
+      videoIcon.stretch = GuiImage.STRETCH_FILL;
+      videoIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+      videoIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+      videoIcon.left = px(12);
+      videoIcon.isHitTestVisible = false;
+      videoIcon.isPointerBlocker = false;
+      watch.addControl(videoIcon);
+      watch.onPointerUpObservable.add(() => {
+        if (watch.isEnabled === false) return;
+        watch.isEnabled = false;
+        watch.textBlock!.text = t('Реклама…');
+        // В локальном превью рекламы нет — имитируем короткий показ, чтобы
+        // можно было проверить награду. В собранной игре путь только SDK.
+        const devPreview = !platform.supportsRewarded && localPreview();
+        const result = platform.supportsRewarded
+          ? platform.showRewarded()
+          : devPreview
+            ? new Promise<boolean>((resolve) => window.setTimeout(() => resolve(true), 1100))
+            : Promise.resolve(false);
+        void result.then((ok) => {
+          if (ok) {
+            addCoins(100);
+            coinsLabel.text = `● ${coins()}`;
+            watch.textBlock!.text = t('+100');
+          } else {
+            watch.textBlock!.text = t('Недоступно');
+          }
+          window.setTimeout(() => {
+            watch.textBlock!.text = watchLabel;
+            watch.isEnabled = true;
+          }, 1400);
+        });
+      });
+      bonus.root.addControl(watch);
+    }
     // Пока IAP не настроен на площадке, товары за деньги не показываем:
     // купить их всё равно нельзя, а «Купить» с ошибкой оплаты выглядит как баг.
     const items = IAP_ENABLED

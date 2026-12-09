@@ -15,6 +15,7 @@ import {
   MIN_PLAYERS,
   TEXT_SCALE_NAMES,
   TILE_SIZE_NAMES,
+  freshPlayerName,
   fsCapped,
   loadSettings,
   saveSettings,
@@ -52,10 +53,12 @@ type Host = import('@babylonjs/gui').Container;
 const RING_PLAYER = '#8AB49B';
 const RING_BOT = '#A79BC4';
 
-// Настройки партии — служебный экран: графит, приглушённая латунь и
-// сдержанный зелёный акцент вместо кислотных золота и травы.
+// Настройки партии — служебный экран: графитовые поверхности и яркое
+// золото магазина/достижений в акцентах, без кислотных оттенков.
 const SETUP = {
-  gold: '#C7B283',
+  gold: '#FFD54F',
+  goldHover: '#FFE082',
+  goldPress: '#E0B93F',
   goldText: '#2A2415',
   card: '#20242BCC',
   cardActive: '#2A2F38EE',
@@ -349,7 +352,11 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
     input.thickness = 0;
     input.fontSize = rowFont;
     input.fontFamily = 'Arial, sans-serif';
-    input.placeholderText = t('Игрок %d', i + 1);
+    // Пустое имя не оставляем безликим «Игрок N»: подставляем живое имя
+    // персонажа на текущем языке — и в подсказке, и в самом поле после
+    // потери фокуса.
+    const fallbackName = freshPlayerName(i);
+    input.placeholderText = fallbackName;
     input.placeholderColor = '#FFFFFF55';
     focusInputOnTap(input);
     setInputMaxLength(input, MAX_NAME_LEN);
@@ -357,7 +364,7 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
     // на текущем языке прямо в поле, чтобы было видно, кого сохранили.
     onInputBlur(input, () => {
       const typed = input.text.trim();
-      const finalName = typed === '' ? t('Игрок %d', i + 1) : typed;
+      const finalName = typed === '' ? fallbackName : typed;
       if (input.text !== finalName) input.text = finalName;
       setPlayerName(i, finalName);
     });
@@ -651,7 +658,7 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
         fontSize: segFont,
         corner: 10,
         theme: active
-          ? { bg: SETUP.gold, hover: '#D6C494', press: '#A99567', border: 'rgba(233,220,180,0.55)' }
+          ? { bg: SETUP.gold, hover: SETUP.goldHover, press: SETUP.goldPress, border: 'rgba(255,224,130,0.6)' }
           : { bg: '#22262E', hover: '#2C323B', press: '#1A1E25' },
         onClick: () => {
           pick(i);

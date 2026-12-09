@@ -4,6 +4,7 @@ import { t } from '../core/lang';
 import { loadSettings, tileSize } from '../core/settings';
 import { dataURL } from './art';
 import { tileTexture, TilePalette } from './skin_art';
+import { measureScale } from './viewport';
 import { px } from './uiskin';
 
 export interface TileMarks {
@@ -17,6 +18,10 @@ export interface TileMarks {
 
 const GREEN = '#43A047';
 const HINT = '#FFCF4A';
+// Последний принятый ход. Зелёный здесь сливался с зелёной рамкой ряда,
+// поэтому берём янтарный: он контрастен и зелёному, и красному «ошибка»,
+// и остаётся заметным на маленьких фишках телефона.
+const LAST = '#FFB300';
 
 // Визуал одной фишки: объёмная «слоновая кость» с фаской и цветным
 // числом, мягкая тень снизу, рамка меток поверх. Рубашка — синяя с ромбом.
@@ -143,8 +148,10 @@ export class TileFigure {
       this.rgbaAlpha = 0.82;
       this.root.alpha = 0.82;
     } else if (m.last) {
-      this.bg.color = GREEN;
-      this.bg.thickness = Math.max(bw + 2, 3);
+      // Янтарная рамка заметно толще зелёной рамки ряда: даже на 48 px
+      // новая фишка не растворяется в контуре дорожки.
+      this.bg.color = LAST;
+      this.bg.thickness = Math.max(bw + 3, 5);
     } else {
       this.bg.color = 'rgba(20, 12, 4, 0.28)';
       this.bg.thickness = Math.max(1, bw - 1);
@@ -235,8 +242,9 @@ export class TileFigure {
       // не показываем бейдж в старых координатах (часто (0,0)) даже на кадр.
       if (!positionInitialized && hostParent && this.root.parent === hostParent) {
         const parentRect = measureOf(hostParent);
-        const expectedX = parentRect.x + this.root.leftInPixels;
-        const expectedY = parentRect.y + this.root.topInPixels;
+        const s = measureScale();
+        const expectedX = parentRect.x + this.root.leftInPixels / s;
+        const expectedY = parentRect.y + this.root.topInPixels / s;
         if (Math.abs(rect.x - expectedX) > 60 || Math.abs(rect.y - expectedY) > 60) {
           this.badgeRaf = window.requestAnimationFrame(tick);
           return;
@@ -351,7 +359,8 @@ function topOf(c: Control): Control {
 function measureOf(c: Control): { x: number; y: number; w: number; h: number } {
   const m = (c as unknown as { _currentMeasure?: { left: number; top: number; width: number; height: number } })._currentMeasure;
   if (m && Number.isFinite(m.left) && Number.isFinite(m.top)) {
-    return { x: m.left, y: m.top, w: m.width, h: m.height };
+    const s = measureScale();
+    return { x: m.left / s, y: m.top / s, w: m.width / s, h: m.height / s };
   }
   return { x: 0, y: 0, w: 0, h: 0 };
 }

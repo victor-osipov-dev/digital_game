@@ -275,9 +275,17 @@ export function saveSettings(patch: Partial<Settings>): Settings {
 // фиксирован, поэтому при увеличении числа игроков имена не повторяются.
 const SEAT_NAMES = ['Тимофей', 'Клара', 'Аркадий', 'Макс', 'Лена'];
 
-function freshSeatName(index: number): string {
+// Имя по умолчанию для пустого поля «Настройки партии»: живое имя персонажа
+// на текущем языке, а не безликое «Игрок 1». Своё прежнее имя не считаем
+// занятым — очистка поля возвращает то же имя, а не следующее по списку.
+export function freshPlayerName(index: number): string {
+  if (!cache) loadSettings();
   const s = cache!;
-  const used = new Set(s.player_names.map((name) => name.trim().toLowerCase()));
+  const used = new Set(
+    s.player_names
+      .map((name, i) => (i === index ? '' : name.trim().toLowerCase()))
+      .filter((name) => name !== ''),
+  );
   const pool = SEAT_NAMES.map((name) => t(name));
   for (let i = 0; i < pool.length; i += 1) {
     const candidate = pool[(index + i) % pool.length];
@@ -290,7 +298,7 @@ function fixup(): void {
   const s = cache!;
   while (s.player_names.length < s.player_count) {
     const index = s.player_names.length;
-    s.player_names.push(index === 0 ? t('Игрок %d', 1) : freshSeatName(index));
+    s.player_names.push(index === 0 ? t('Игрок %d', 1) : freshPlayerName(index));
   }
   while (s.player_names.length > s.player_count) s.player_names.pop();
   // Новые места (после увеличения числа игроков) — по умолчанию боты,

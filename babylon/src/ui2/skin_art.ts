@@ -918,7 +918,7 @@ export type MenuIconName =
   | 'server' | 'person' | 'enter'
   | 'crown' | 'copy' | 'exit' | 'pin'
   | 'close' | 'clock' | 'robot' | 'note' | 'text' | 'cards'
-  | 'play' | 'left' | 'right' | 'gamepad';
+  | 'play' | 'left' | 'right' | 'gamepad' | 'video';
 
 // Иконки меню рисуются на прозрачном фоне: масштабируются без мыла и
 // не требуют отдельной папки ассетов.
@@ -1354,6 +1354,19 @@ export function menuIconTexture(name: MenuIconName, color = '#FFFFFF', size = 64
     ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
+  } else if (name === 'video') {
+    // Значок видеорекламы: рамка экрана и треугольник воспроизведения.
+    ctx.fillStyle = color;
+    roundRect(ctx, S * 0.12, S * 0.22, S * 0.76, S * 0.56, S * 0.12);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.moveTo(S * 0.43, S * 0.36);
+    ctx.lineTo(S * 0.43, S * 0.64);
+    ctx.lineTo(S * 0.67, S * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   const url = c.toDataURL('image/png');

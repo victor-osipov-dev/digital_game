@@ -35,7 +35,7 @@ import {
 import type { MenuIconName } from './skin_art';
 
 import type { MenuHost } from './ports';
-import { viewHeight, viewWidth } from './viewport';
+import { measureScale, viewHeight, viewWidth } from './viewport';
 
 function px1(n: number): string {
   return `${n}px`;
@@ -71,10 +71,14 @@ type ModeRowKind = 'solo' | 'duo' | 'quad' | 'daily' | 'custom';
 
 export class MenuScreen {
   private popups!: Container;
+  // Поколение анимаций: пересборка экрана должна останавливать старый цикл
+  // покачивания фишек, иначе RAF-и копятся после каждого rebuild.
+  private animGen = 0;
 
   constructor(private host: MenuHost) {}
 
   build(root: Container): void {
+    this.animGen += 1;
     const vw = viewWidth();
     const vh = viewHeight();
     const avail = Math.max(220, Math.min(vw - 20, 478));
@@ -281,7 +285,10 @@ export class MenuScreen {
     hero.width = px(colW);
     const tileW = Math.max(42, Math.min(58, Math.round(colW * 0.125)));
     const tileH = Math.round(tileW * 1.4);
-    hero.height = px(tileH + 8);
+    // Запас по высоте: наклонённая фишка выходит за свои габариты примерно
+    // на tileW·sin(18°)/2 + покачивание. Раньше контейнер был всего на 8 px
+    // выше фишки, и нижние углы срезала следующая карточка профиля.
+    hero.height = px(tileH + 26);
     const specs: { color: number; value: number; rot: number; x: number }[] = [
       { color: 0, value: 7, rot: -0.18, x: -Math.round(tileW * 1.1) },
       { color: 1, value: 7, rot: 0, x: 0 },
@@ -295,13 +302,42 @@ export class MenuScreen {
       img.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
       img.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
       img.left = px(s.x);
-      img.top = px(2);
+      img.top = px(0);
       img.rotation = s.rot;
       img.isHitTestVisible = false;
       img.isPointerBlocker = false;
       hero.addControl(img);
     }
     col.addControl(hero);
+
+    // Лёгкое покачивание веера: фишки «дышат» с разными фазами. Амплитуда
+    // маленькая, чтобы не мешать читать заголовок и не укачивать.
+    const gen = this.animGen;
+    const tileImgs = hero.children.filter((c): c is GuiImage => c instanceof GuiImage);
+    const baseRot = specs.map((s) => s.rot);
+    // Фаза копится по кадрам с ограничением шага: после паузы вкладки
+    // performance.now() прыгает вперёд, и синус дёргал фишку в новый угол.
+    let phase = 0;
+    let last = performance.now();
+    const tick = (now: number): void => {
+      if (gen !== this.animGen || !hero.parent) return;
+      const dt = Math.min(50, Math.max(0, now - last));
+      last = now;
+      phase += dt / 1000;
+      for (let i = 0; i < tileImgs.length; i += 1) {
+        const img = tileImgs[i];
+        if (!img) continue;
+        img.rotation = (baseRot[i] ?? 0) + Math.sin(phase * 1.35 + i * 1.9) * 0.04;
+        // Дышим масштабом, а не top: позиции Babylon GUI округляет до целых
+        // пикселей (Math.ceil при idealWidth), и покачивание по top шло
+        // ступеньками в 1 px — со стороны это выглядело как рывки.
+        const breath = 1 + Math.sin(phase * 1.05 + i * 1.3) * 0.01;
+        img.scaleX = breath;
+        img.scaleY = breath;
+      }
+      window.requestAnimationFrame(tick);
+    };
+    window.requestAnimationFrame(tick);
 
     const titleText = appName();
     // Заголовок рисуется жирным и с обводкой: fitFontSize мерил обычное
@@ -625,7 +661,8 @@ export class MenuScreen {
           const res = claimCheckin();
           if (!res) return;
           const r = claimBtn._currentMeasure;
-          this.animateCoins(r.left + r.width / 2, r.top + r.height / 2, res.coins);
+          const s = measureScale();
+          this.animateCoins((r.left + r.width / 2) / s, (r.top + r.height / 2) / s, res.coins);
           claimBtn.metadata = { stopPulse: true };
           this.pressButton(claimBtn);
           claimBtn.isEnabled = false;

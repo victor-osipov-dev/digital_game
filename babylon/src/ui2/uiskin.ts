@@ -11,7 +11,7 @@ import {
   TextBlock,
 } from '@babylonjs/gui';
 
-import { viewWidth } from './viewport';
+import { measureScale, viewWidth } from './viewport';
 import { play } from '../core/audio';
 import { unlockGameAudio } from '../core/sound';
 
@@ -56,9 +56,9 @@ export const BUTTON_STYLE: { [k: string]: ButtonTheme } = {
 
 // Нейтральная палитра служебных экранов: настройки партии, сетевое меню,
 // формы создания и входа в комнату. Главное меню и игровой стол остаются
-// зелёно-золотыми — это витрина игры. Служебные экраны должны читаться
-// спокойно: графитовые поверхности, приглушённая латунь вместо кислотного
-// золота и сдержанный зеленоватый акцент вместо яркой травы.
+// зелёно-золотыми — это витрина игры. Служебные экраны держат графитовые
+// поверхности, но акцент — яркое золото магазина и достижений: приглушённая
+// латунь на телефоне читалась как «выключенные» элементы.
 export const NEUTRAL = {
   overlay: '#14171C',
   panel: '#191C22',
@@ -71,11 +71,11 @@ export const NEUTRAL = {
   borderStrong: 'rgba(255,255,255,0.2)',
   text: '#EDEFF3',
   dim: '#9AA3AF',
-  accent: '#C7B283',
-  accentHover: '#D6C494',
-  accentPress: '#A99567',
-  accentSoft: 'rgba(199,178,131,0.14)',
-  accentBorder: 'rgba(199,178,131,0.5)',
+  accent: '#FFD54F',
+  accentHover: '#FFE082',
+  accentPress: '#E0B93F',
+  accentSoft: 'rgba(255,213,79,0.14)',
+  accentBorder: 'rgba(255,213,79,0.55)',
   action: '#3C6E57',
   actionHover: '#487F65',
   actionPress: '#305944',
@@ -371,14 +371,18 @@ export function enableSmoothScroll(sc: ScrollViewer, axis: ScrollAxis = 'vertica
     const canvasRect = canvas.getBoundingClientRect();
     const m = (sc as unknown as { _currentMeasure?: { left: number; top: number; width: number; height: number } })._currentMeasure;
     if (!m) return null;
+    const s = measureScale();
     const x = event.clientX - canvasRect.left;
     const y = event.clientY - canvasRect.top;
-    if (x < m.left || x > m.left + m.width || y < m.top || y > m.top + m.height) return null;
+    if (x < m.left / s || x > (m.left + m.width) / s || y < m.top / s || y > (m.top + m.height) / s) return null;
     return { x, y };
   };
   const contains = (control: unknown, x: number, y: number): boolean => {
     const m = (control as { _currentMeasure?: { left: number; top: number; width: number; height: number } })._currentMeasure;
-    return !!m && x >= m.left && x <= m.left + m.width && y >= m.top && y <= m.top + m.height;
+    if (!m) return false;
+    const s = measureScale();
+    return x >= m.left / s && x <= (m.left + m.width) / s
+      && y >= m.top / s && y <= (m.top + m.height) / s;
   };
   const hitsTile = (control: unknown, x: number, y: number): boolean => {
     const c = control as {
@@ -391,6 +395,21 @@ export function enableSmoothScroll(sc: ScrollViewer, axis: ScrollAxis = 'vertica
     }
     return c.name === 'tileFig';
   };
+  // Ползунок громкости сам обрабатывает перетаскивание. Наш свайп-скролл
+  // в capture-фазе перехватывал pointermove, и ползунок замирал, а вместо
+  // него начинала крутиться модалка. Такие контролы скроллу не отдаём.
+  const hitsSlider = (control: unknown, x: number, y: number): boolean => {
+    const c = control as {
+      children?: unknown[];
+      name?: string;
+    };
+    if (!contains(c, x, y)) return false;
+    if (c instanceof Slider || c.name === 'srowSlider') return true;
+    for (const child of [...(c.children ?? [])].reverse()) {
+      if (hitsSlider(child, x, y)) return true;
+    }
+    return false;
+  };
   // Полоса прокрутки — аналитически по краям скролла: _currentMeasure у
   // бара бывает с нулевой толщиной (0) до первого рендера, поэтому
   // проверка по его прямоугольнику не срабатывает (свайп по полосе
@@ -399,15 +418,20 @@ export function enableSmoothScroll(sc: ScrollViewer, axis: ScrollAxis = 'vertica
   const isScrollbarAt = (p: { x: number; y: number }): boolean => {
     const m = (sc as unknown as { _currentMeasure?: { left: number; top: number; width: number; height: number } })._currentMeasure;
     if (!m) return false;
-    const barSize = Math.max(6, (sc as unknown as { barSize?: number }).barSize ?? 0);
+    const s = measureScale();
+    const left = m.left / s;
+    const top = m.top / s;
+    const width = m.width / s;
+    const height = m.height / s;
+    const barSize = Math.max(6, ((sc as unknown as { barSize?: number }).barSize ?? 0) / s);
     if (!(sc as unknown as { _verticalBar?: { isVisible: boolean } })._verticalBar?.isVisible
       && !(sc as unknown as { _horizontalBar?: { isVisible: boolean } })._horizontalBar?.isVisible) return false;
     if (axis === 'vertical') {
-      return p.x >= m.left + m.width - barSize && p.x <= m.left + m.width
-        && p.y >= m.top && p.y <= m.top + m.height;
+      return p.x >= left + width - barSize && p.x <= left + width
+        && p.y >= top && p.y <= top + height;
     }
-    return p.y >= m.top + m.height - barSize && p.y <= m.top + m.height
-      && p.x >= m.left && p.x <= m.left + m.width;
+    return p.y >= top + height - barSize && p.y <= top + height
+      && p.x >= left && p.x <= left + width;
   };
   // Ползунок pickable, только если у бара ненулевая мера в поперечнике
   // (у тонкого 2px-бара руки высота 0 — нативный захват там невозможен).
@@ -422,6 +446,8 @@ export function enableSmoothScroll(sc: ScrollViewer, axis: ScrollAxis = 'vertica
     // мешаем. Неpickable-полосу (нулевая мера) ведём сами, иначе это
     // мёртвая зона: нативный захват невозможен, а свайп мы запретили.
     if (isScrollbarAt(p) && isBarPickable()) return false;
+    // Ползунок громкости/настроек: drag принадлежит ему, не скроллу.
+    if ([...(sc.children ?? [])].some((child) => hitsSlider(child, p.x, p.y))) return false;
     // Фишки исключаем из скролла, только если drag реально возможен
     // (свой ход). На чужом ходу свайп с фишек скроллит как обычно.
     // Кнопки, поля и чекбоксы допускают свайп, но их клик отменяется
@@ -776,9 +802,9 @@ export function setButtonLabel(b: Button, s: string): void {  const tb = b.child
   // Кнопки с фиксированной шириной: шрифт подбираем под НОВЫЙ текст,
   // чтобы «Продолжить» и другие динамические подписи не резались по
   // бокам при крупном масштабе.
-  const w = b.widthInPixels;
+  const w = b.widthInPixels / measureScale();
   if (w > 0) {
-    const wanted = b.fontSizeInPixels || 16;
+    const wanted = (b.fontSizeInPixels || 16) / measureScale();
     let f = wanted;
     const avail = Math.max(10, w - 20);
     while (f > 10 && textWidthPx(s, f) > avail) f -= 1;
@@ -1103,7 +1129,10 @@ export function installGlobalTouchGuard(rootControl: Control): void {
   let moved = false;
   const pointIn = (c: unknown, x: number, y: number): boolean => {
     const m = (c as { _currentMeasure?: { left: number; top: number; width: number; height: number } })._currentMeasure;
-    return !!m && x >= m.left && x <= m.left + m.width && y >= m.top && y <= m.top + m.height;
+    if (!m) return false;
+    const s = measureScale();
+    return x >= m.left / s && x <= (m.left + m.width) / s
+      && y >= m.top / s && y <= (m.top + m.height) / s;
   };
   const toGui = (e: PointerEvent): { x: number; y: number } => {
     try {
@@ -1144,13 +1173,18 @@ export function installGlobalTouchGuard(rootControl: Control): void {
       if (n._verticalBar !== undefined || n._horizontalBar !== undefined) {
         const m = n._currentMeasure;
         if (m) {
-          const barSize = Math.max(6, n.barSize ?? 0);
+          const s = measureScale();
+          const left = m.left / s;
+          const top = m.top / s;
+          const width = m.width / s;
+          const height = m.height / s;
+          const barSize = Math.max(6, (n.barSize ?? 0) / s);
           if (n._verticalBar?.isVisible
-            && x >= m.left + m.width - barSize && x <= m.left + m.width
-            && y >= m.top && y <= m.top + m.height) hit = true;
+            && x >= left + width - barSize && x <= left + width
+            && y >= top && y <= top + height) hit = true;
           if (!hit && n._horizontalBar?.isVisible
-            && y >= m.top + m.height - barSize && y <= m.top + m.height
-            && x >= m.left && x <= m.left + m.width) hit = true;
+            && y >= top + height - barSize && y <= top + height
+            && x >= left && x <= left + width) hit = true;
         }
       }
       for (const child of [...(n.children ?? [])].reverse()) {
@@ -1511,7 +1545,7 @@ export function dropdownRow(
   // Подпись кнопки подгоняем под ширину: длинные значения («Невозможный»)
   // иначе упираются в края. Базовый шрифт запоминаем, чтобы при выборе
   // короткого значения размер вернулся к прежнему.
-  const btnBaseFont = btn.fontSizeInPixels || fontSize;
+  const btnBaseFont = (btn.fontSizeInPixels || fontSize) / measureScale();
   const applyBtnText = (s: string): void => {
     btn.textBlock!.text = s;
     const avail = Math.max(10, btnW - 20);
@@ -1578,7 +1612,7 @@ export function popupList(
   let listW = 200;
   try {
     const m = (anchor as unknown as { _currentMeasure?: { width: number; top: number } })._currentMeasure;
-    if (m && m.width > 20) listW = Math.round(m.width);
+    if (m && m.width > 20) listW = Math.round(m.width / measureScale());
   } catch {
     listW = 200;
   }
@@ -1589,8 +1623,9 @@ export function popupList(
   try {
     const m = (anchor as unknown as { _currentMeasure?: { left: number; top: number; height: number; width: number } })._currentMeasure;
     if (m && Number.isFinite(m.left) && Number.isFinite(m.top)) {
-      ax = Math.max(4, Math.round(m.left));
-      ay = Math.round(m.top + m.height + 2);
+      const s = measureScale();
+      ax = Math.max(4, Math.round(m.left / s));
+      ay = Math.round((m.top + m.height) / s + 2);
     }
   } catch {
     ax = 8;

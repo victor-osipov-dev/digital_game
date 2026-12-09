@@ -15,7 +15,17 @@ async function main(): Promise<void> {
   // ДО создания Engine/Scene: требование Playgama 1.2 «SDK до загрузки
   // движка». Таймаут внутри, игра стартует даже без сети/SDK.
   await initPlatform({ timeoutMs: 1500 });
+  // Рендерим в физических пикселях экрана: на телефоне DPR 2–3, и при
+  // аппаратном масштабе 1 холст растягивался браузером — текст и GUI
+  // выглядели размытыми. Ограничиваем множитель двумя: выше почти не
+  // заметно глазом, а нагрузка на GPU растёт линейно.
+  const pixelRatio = (): number => {
+    const raw = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    return Math.max(1, Math.min(2, raw));
+  };
+  let appliedRatio = pixelRatio();
   const engine = new Engine(canvas, true, { stencil: false, preserveDrawingBuffer: false });
+  engine.setHardwareScalingLevel(1 / appliedRatio);
   const scene = new Scene(engine);
   const camera = new ArcRotateCamera('bootCam', -Math.PI / 2, 1.1, 20, Vector3.Zero(), scene);
   camera.detachControl();
@@ -73,6 +83,13 @@ async function main(): Promise<void> {
   const syncViewport = (): void => {
     const width = Math.max(1, Math.round(canvas.clientWidth));
     const height = Math.max(1, Math.round(canvas.clientHeight));
+    // Переезд окна между мониторами с разным DPR или зум браузера: держим
+    // холст в физических пикселях, иначе картинка снова станет мягкой.
+    const ratio = pixelRatio();
+    if (ratio !== appliedRatio) {
+      appliedRatio = ratio;
+      engine.setHardwareScalingLevel(1 / ratio);
+    }
     // engine.resize() оставляем и для программных событий resize (смена
     // языка/масштаба пересобирает UI и просит пересчитать движок), но сам
     // layout перестраиваем только при реальном изменении размера.

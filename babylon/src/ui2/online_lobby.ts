@@ -48,7 +48,7 @@ import {
 } from './uiskin';
 import { measureTextWidth } from './uiskin';
 import { avatarTexture, menuBackdropTexture, menuIconTexture, spinnerTexture } from './skin_art';
-import { viewHeight, viewWidth } from './viewport';
+import { measureScale, viewHeight, viewWidth } from './viewport';
 import { platform } from '../platform';
 import { showDomToast } from './dom_toast';
 
@@ -67,14 +67,15 @@ const WARN = '#E08A80';
 const WHITE90 = 'rgba(255,255,255,0.9)';
 const WHITE85 = 'rgba(255,255,255,0.85)';
 const GREY_THEME: ButtonTheme = {
-  bg: NEUTRAL.card, hover: NEUTRAL.cardActive, press: NEUTRAL.overlay, border: NEUTRAL.border,
+  bg: NEUTRAL.card, hover: NEUTRAL.cardActive, press: NEUTRAL.overlay,
+  border: 'rgba(255,213,79,0.28)',
 };
 const TAB_ACTIVE: ButtonTheme = {
-  bg: NEUTRAL.cardActive, hover: NEUTRAL.cardHover, press: NEUTRAL.card, border: 'rgba(199,178,131,0.6)',
+  bg: '#2E2A18', hover: '#3A341E', press: '#26220F', border: '#FFD54F',
 };
-// Формы комнаты: графитовые карточки и поля, приглушённая латунь в подписях
-// и спокойная зелёная главная кнопка — та же нейтральная гамма, что и в
-// настройках партии.
+// Формы комнаты: графитовые карточки и поля, яркое золото в подписях и
+// спокойная зелёная главная кнопка — та же гамма, что в магазине и
+// достижениях, без кислотных оттенков.
 const FORM_FIELD_THEME: ButtonTheme = {
   bg: NEUTRAL.field, hover: NEUTRAL.fieldFocus, press: NEUTRAL.overlay, border: NEUTRAL.borderStrong,
 };
@@ -133,7 +134,7 @@ function mkField(placeholder: string, opts: { secret?: boolean; width?: number |
   e.background = NEUTRAL.field;
   e.thickness = 1;
   e.fontSize = fs(15);
-  e.textHighlightColor = 'rgba(199,178,131,0.28)';
+  e.textHighlightColor = 'rgba(255,213,79,0.28)';
   e.focusedBackground = NEUTRAL.fieldFocus;
   // Маскировки пароля в @babylonjs/gui нет: как и в 3D-экране поля,
   // пароль вводится открытым текстом, ограничиваем только ширину.
@@ -191,7 +192,7 @@ function textTruncate(text: string, fontSize: number, avail: number): string {
 // Места 1–3 — цвета медалей, своя строка — спокойным голубым (_rank_color-порт).
 function rankColor(rank: number, mine: boolean): string {
   if (mine) return '#A7B8CC';
-  if (rank === 1) return '#D9C38C';
+  if (rank === 1) return '#FFD54F';
   if (rank === 2) return '#BFC3C9';
   if (rank === 3) return '#B08A62';
   return 'rgba(255,255,255,0.55)';
@@ -740,7 +741,7 @@ export class OnlineLobby {
     pendingFill.cornerRadius = 10;
     pendingFill.thickness = 2;
     pendingFill.color = NEUTRAL.accent;
-    pendingFill.background = 'rgba(199,178,131,0.14)';
+    pendingFill.background = 'rgba(255,213,79,0.14)';
     pendingFill.width = '100%';
     pendingFill.height = '100%';
     pendingFill.isHitTestVisible = false;
@@ -798,10 +799,11 @@ export class OnlineLobby {
     // кнопка с иконкой кубка.
     const boardLabel = t('Таблица лидеров');
     this.boardBtn = greyButton(boardLabel, 46, fsCapped(15, 1));
+    if (this.boardBtn.textBlock) this.boardBtn.textBlock.color = '#FFE9B0';
     this.boardBtn.onPointerUpObservable.add(() => void this.openBoard());
     page.addControl(this.boardBtn);
     const boardTextW = measureTextWidth(boardLabel, fsCapped(15, 1));
-    const trophy = new GuiImage('onlBoardTrophy', menuIconTexture('trophy', '#BFC7D1', 48));
+    const trophy = new GuiImage('onlBoardTrophy', menuIconTexture('trophy', '#FFD54F', 48));
     trophy.width = px(20);
     trophy.height = px(20);
     trophy.stretch = GuiImage.STRETCH_FILL;
@@ -854,7 +856,7 @@ export class OnlineLobby {
         Math.ceil(estimateWrappedTextHeight(wrapped, formInnerW, formLabelFont)),
       );
       const ctl = mkLabel(wrapped, {
-        fontSize: formLabelFont, color: '#BDB49C', width: formInnerW, height: h,
+        fontSize: formLabelFont, color: '#E3D3A8', width: formInnerW, height: h,
         align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
       });
       ctl.isHitTestVisible = false;
@@ -883,7 +885,7 @@ export class OnlineLobby {
       input.thickness = 0;
       shell.root.addControl(input);
       input.onFocusObservable.add(() => {
-        shell.fill.color = '#C7B283';
+        shell.fill.color = '#FFD54F';
         shell.fill.background = '#191D24';
       });
       input.onBlurObservable.add(() => {
@@ -946,10 +948,10 @@ export class OnlineLobby {
       iconBox.height = px(44);
       iconBox.cornerRadius = 22;
       iconBox.thickness = 1;
-      iconBox.color = '#C7B283';
+      iconBox.color = '#FFD54F';
       iconBox.background = '#12151A';
       iconBox.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
-      const img = new GuiImage('formHeadImg', menuIconTexture(icon, '#C7B283', 64));
+      const img = new GuiImage('formHeadImg', menuIconTexture(icon, '#FFD54F', 64));
       img.width = px(24);
       img.height = px(24);
       img.stretch = GuiImage.STRETCH_FILL;
@@ -963,7 +965,7 @@ export class OnlineLobby {
       const titleFont = fitTextFontSize(title, textW, fs(18), 14, true);
       const titleH = Math.ceil(titleFont * 1.3);
       const titleLab = mkLabel(title, {
-        fontSize: titleFont, color: '#C7B283', width: textW, height: titleH,
+        fontSize: titleFont, color: '#FFD54F', width: textW, height: titleH,
         align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
       });
       titleLab.fontWeight = 'bold';
@@ -1205,7 +1207,7 @@ export class OnlineLobby {
     // Иконка слева от подписи, если вместе с ней текст ещё помещается.
     if (icon && measureTextWidth(label, font) + 46 <= w) {
       const textW = measureTextWidth(label, font);
-      const img = new GuiImage(`onlTabIcon`, menuIconTexture(icon, '#BFC7D1', 48));
+      const img = new GuiImage(`onlTabIcon`, menuIconTexture(icon, '#FFD54F', 48));
       img.width = px(19);
       img.height = px(19);
       img.stretch = GuiImage.STRETCH_FILL;
@@ -1230,8 +1232,12 @@ export class OnlineLobby {
   private syncRoomsTab(): void {
     this.createBox.isVisible = this.roomsTab === 'create';
     this.codeBox.isVisible = this.roomsTab === 'code';
-    rethemeButton(this.tabCreateBtn, this.roomsTab === 'create' ? TAB_ACTIVE : GREY_THEME);
-    rethemeButton(this.tabCodeBtn, this.roomsTab === 'code' ? TAB_ACTIVE : GREY_THEME);
+    const paint = (btn: Button, on: boolean): void => {
+      rethemeButton(btn, on ? TAB_ACTIVE : GREY_THEME);
+      if (btn.textBlock) btn.textBlock.color = on ? '#FFD54F' : '#FFFFFF';
+    };
+    paint(this.tabCreateBtn, this.roomsTab === 'create');
+    paint(this.tabCodeBtn, this.roomsTab === 'code');
   }
 
   // =============================================================== страница лобби комнаты
@@ -1245,7 +1251,7 @@ export class OnlineLobby {
     const pad = 14;
     const card = softPanel({
       bg: '#1B1F26EE',
-      border: 'rgba(199,178,131,0.45)',
+      border: 'rgba(255,213,79,0.45)',
       thickness: 2,
       corner: 20,
       height: 154,
@@ -1259,7 +1265,7 @@ export class OnlineLobby {
     peopleCircle.height = px(66);
     peopleCircle.cornerRadius = 33;
     peopleCircle.thickness = 1;
-    peopleCircle.color = 'rgba(199,178,131,0.4)';
+    peopleCircle.color = 'rgba(255,213,79,0.4)';
     peopleCircle.background = '#20242B';
     peopleCircle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     peopleCircle.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
@@ -1268,7 +1274,7 @@ export class OnlineLobby {
     peopleCircle.isHitTestVisible = false;
     this.lobbyPeopleCircle = peopleCircle;
     card.root.addControl(peopleCircle);
-    const peopleIcon = new GuiImage('onlLobbyPeople', menuIconTexture('people', '#C7B283', 64));
+    const peopleIcon = new GuiImage('onlLobbyPeople', menuIconTexture('people', '#FFD54F', 64));
     peopleIcon.width = px(38);
     peopleIcon.height = px(38);
     peopleIcon.stretch = GuiImage.STRETCH_FILL;
@@ -1309,7 +1315,7 @@ export class OnlineLobby {
       fontSize: copyFont,
       corner: 12,
       theme: {
-        bg: '#20242B', hover: '#2A2F38', press: '#14171C', border: 'rgba(199,178,131,0.5)',
+        bg: '#20242B', hover: '#2A2F38', press: '#14171C', border: 'rgba(255,213,79,0.5)',
       },
       onClick: () => void this.doCopyCode(),
     });
@@ -1318,7 +1324,7 @@ export class OnlineLobby {
     copyBtn.left = px(textLeft);
     copyBtn.top = px(96);
     this.lobbyCopyBtn = copyBtn;
-    const copyIcon = new GuiImage('onlLobbyCopy', menuIconTexture('copy', '#C7B283', 40));
+    const copyIcon = new GuiImage('onlLobbyCopy', menuIconTexture('copy', '#FFD54F', 40));
     copyIcon.width = px(17);
     copyIcon.height = px(17);
     copyIcon.stretch = GuiImage.STRETCH_FILL;
@@ -1337,7 +1343,7 @@ export class OnlineLobby {
     secRow.width = '100%';
     secRow.height = px(30);
     page.addControl(secRow);
-    const pin = new GuiImage('onlLobbyPin', menuIconTexture('pin', '#C7B283', 40));
+    const pin = new GuiImage('onlLobbyPin', menuIconTexture('pin', '#FFD54F', 40));
     pin.width = px(16);
     pin.height = px(16);
     pin.stretch = GuiImage.STRETCH_FILL;
@@ -1395,7 +1401,7 @@ export class OnlineLobby {
     infoCircle.height = px(28);
     infoCircle.cornerRadius = 14;
     infoCircle.thickness = 1;
-    infoCircle.color = '#C7B283';
+    infoCircle.color = '#FFD54F';
     infoCircle.background = '#262B33';
     infoCircle.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
     infoCircle.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
@@ -1403,7 +1409,7 @@ export class OnlineLobby {
     infoCircle.isHitTestVisible = false;
     info.root.addControl(infoCircle);
     const infoI = mkLabel('i', {
-      fontSize: fs(15), color: '#C7B283', width: px(28), height: px(28),
+      fontSize: fs(15), color: '#FFD54F', width: px(28), height: px(28),
       align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
     });
     infoI.fontWeight = 'bold';
@@ -2224,7 +2230,7 @@ export class OnlineLobby {
       const showCrown = isMe && room.isHost;
       const row = softPanel({
         bg: isMe ? '#262C35' : '#1B1F26CC',
-        border: isMe ? 'rgba(199,178,131,0.5)' : '#FFFFFF14',
+        border: isMe ? 'rgba(255,213,79,0.5)' : '#FFFFFF14',
         thickness: isMe ? 2 : 1,
         corner: 12,
         height: seatH,
@@ -2296,7 +2302,7 @@ export class OnlineLobby {
       row.root.addControl(line);
 
       if (showCrown) {
-        const crown = new GuiImage('lobbyCrown', menuIconTexture('crown', '#C7B283', 48));
+        const crown = new GuiImage('lobbyCrown', menuIconTexture('crown', '#FFD54F', 48));
         crown.width = px(23);
         crown.height = px(23);
         crown.stretch = GuiImage.STRETCH_FILL;
@@ -2321,7 +2327,7 @@ export class OnlineLobby {
         ? t('Начать партию')
         : t('Ждём игроков (%d из %d)', taken, room.seats));
       const startLabel = this.startBtn.textBlock?.text ?? '';
-      const startFont = this.startBtn.fontSizeInPixels || fs(19);
+      const startFont = (this.startBtn.fontSizeInPixels || fs(19)) / measureScale();
       this.lobbyStartIcon.left = px(-(measureTextWidth(startLabel, startFont) / 2 + 22));
     }
     setNote(this.lobbyNoteLab, taken >= room.seats
@@ -2601,8 +2607,8 @@ export class OnlineLobby {
     const calculatePanelHeight = (): number => {
       let children = [TITLE_H];
       if (showPlatformBoard) {
-        if (yaGrid?.isVisible) children.push(yaGrid.heightInPixels || 0);
-        if (yaRankLab?.isVisible) children.push(yaRankLab.heightInPixels || RANK_H);
+        if (yaGrid?.isVisible) children.push(yaGrid.heightInPixels / measureScale() || 0);
+        if (yaRankLab?.isVisible) children.push(yaRankLab.heightInPixels / measureScale() || RANK_H);
         if (yaNoteLab?.isVisible) children.push(yaNoteH);
         children.push(TOGGLE_H);
       }

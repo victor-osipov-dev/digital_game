@@ -2,6 +2,7 @@ import {
   Button,
   Container,
   Control,
+  Ellipse,
   Image as GuiImage,
   Rectangle,
   ScrollViewer,
@@ -32,6 +33,7 @@ import { TileFigure, TileMarks } from './tile_figure';
 import { planFlights } from './flight_plan';
 import {
   avatarTexture,
+  menuIconTexture,
   roomTexture,
   tableMatTexture,
   TableTheme,
@@ -62,7 +64,7 @@ import { openRulesOverlay, openSettingsOverlay } from './overlays';
 import { platform, withInterstitial } from '../platform';
 import { play } from '../core/audio';
 import { measureTextWidth } from './uiskin';
-import { viewHeight, viewWidth } from './viewport';
+import { measureScale, viewHeight, viewWidth } from './viewport';
 import type { OfflineHost } from './ports';
 import type { DraftMsg, GameEnvelope, GameErrorMsg, GameView, RematchStateMsg } from '../net/protocol';
 
@@ -123,7 +125,9 @@ interface TileSnapshot {
   faceDown?: boolean;
 }
 
-const DROP_MS = 350;
+// Пауза после взятия, прежде чем передать ход/показать титр: анимация
+// (крупная карточка + полёт) должна доиграть, иначе её закрывает затемнение.
+const DRAW_ANIM_MS = 1200;
 const BOT_THINK_MS = 1500;
 const BOT_STEP_MS = 550;
 const BOT_MIN_WAIT_MS = 1400;
@@ -285,6 +289,8 @@ export class OfflineGame {
 
   private rowFigs: RowFig[] = [];
   private handFigs: TileFigure[] = [];
+  // Поколение покачивания руки: старый RAF завершается при пересборке экрана.
+  private handBobGen = 0;
   private dragData: DragData | null = null;
   private dragPointer: { x: number; y: number } | null = null;
   private dragPointerAbort: AbortController | null = null;
@@ -303,6 +309,12 @@ export class OfflineGame {
   // Взятые из колоды: место -> id фишки. Пока фишка в руке взявшего —
   // галочка с кружочком в углу (game.gd _draw_marks, tile_view.gd badge).
   private drawMarks = new Map<number, number>();
+  // Таймер бейджа «взял»: он не должен висеть до конца партии, если больше
+  // никто не берёт из колоды.
+  private drawBadgeTimer = 0;
+  // Сколько анимаций взятия сейчас играет. Пока они идут, пересортировку
+  // руки не гоняем тенями: крупная карточка в центре — главный акцент.
+  private drawRevealCount = 0;
   // Кто последним брал из колоды: чип показывает «· взял» до следующего
   // взятия или новой партии (game.gd _drew_seat).
   private drewSeat = -1;
@@ -359,6 +371,9 @@ export class OfflineGame {
     this.cancelTableScroll();
     this.cancelBotTableScroll();
     this.cancelChipsScroll();
+    // Старые анимации взятия живут в прежнем дереве: их очистка придёт
+    // следующим кадром, но счётчик не должен блокировать новые пересборки.
+    this.drawRevealCount = 0;
     this.lastChipSeat = -1;
     this.layoutAnimationId += 1;
     this.boardRoot = root;
@@ -569,7 +584,7 @@ export class OfflineGame {
     if (!actions) return false;
     const sep = 6;
     const widthOf = (b: Control): number => {
-      const measured = b.widthInPixels;
+      const measured = b.widthInPixels / measureScale();
       const configured = Number.parseFloat(String(b.width));
       return measured || (Number.isFinite(configured) ? configured : 0) || 60;
     };
@@ -649,6 +664,10 @@ export class OfflineGame {
   }
 
   private resetDrawMark(): void {
+    if (this.drawBadgeTimer) {
+      window.clearTimeout(this.drawBadgeTimer);
+      this.drawBadgeTimer = 0;
+    }
     this.drawMarks.clear();
     this.drewSeat = -1;
   }
@@ -666,10 +685,264 @@ export class OfflineGame {
   }
 
   // Запомнить взятие (game.gd _note_draw): чип «· взял» у любого места,
-  // галочка — на фишке в руке, пока она там.
+  // галочка — на фишке в руке, пока она там. Взятие всегда показываем
+  // крупной фишкой в центре стола: у кнопки колоды в углу анимацию легко
+  // пропустить.
   private noteDraw(seat: number, tileId: number | null): void {
     if (tileId !== null && tileId > 0) this.drawMarks.set(seat, tileId);
+    this.showDrawBadge(seat);
+    if (!this.state) return;
+    const seatIsBot = this.state.players[seat]?.is_bot === true;
+    // Рука, которая сейчас показана внизу (в соло — рука человека, в сети —
+    // наша, в hot-seat — текущего игрока). В неё и «прилетает» фишка.
+    const toHand = !seatIsBot && seat === this.shownHandSeat();
+    // Чужие руки в сети не раскрываем: соперники берут рубашкой вверх.
+    const faceUp = !this.onlineMode && !seatIsBot;
+    const face = tileId !== null && tileId > 0
+      ? (this.state.hand().find((tile) => tile.id === tileId) ?? tileById(tileId) ?? null)
+      : null;
+    if (toHand) {
+      // Крупная карточка сама летит в руку и растворяется на месте фишки:
+      // так нет ни дырки в лотке, ни второй летящей копии.
+      const drawnId = face?.id ?? -1;
+      this.playDrawReveal(seat, face, !!face, () => this.handRevealTarget(drawnId));
+    } else {
+      const ts = tileSize();
+      const target = this.chipSpawnRect(seat, ts);
+      this.playDrawReveal(
+        seat,
+        faceUp ? face : null,
+        faceUp,
+        target.y >= 0
+          ? () => ({ cx: target.x + ts.x / 2, cy: target.y + ts.y / 2, w: ts.x * 0.55, h: ts.y * 0.55 })
+          : () => null,
+      );
+      this.pulseDeck();
+    }
+  }
+
+  // Куда «приземлится» крупная карточка взятия: центр фишки в руке.
+  private handRevealTarget(tileId: number): { cx: number; cy: number; w: number; h: number } | null {
+    if (tileId < 0) return null;
+    const fig = this.handFigs.find((f) => f.face.id === tileId);
+    if (!fig) return null;
+    const r = rectOf(fig.root);
+    if (r.w <= 1 || r.h <= 1) return null;
+    return { cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w, h: r.h };
+  }
+
+  // Чья рука показана внизу — та же логика, что в rebuildHand.
+  private shownHandSeat(): number {
+    if (!this.state) return -1;
+    if (this.onlineMode) return this.state.local_seat;
+    const humanSolo = this.localStatsEligible && this.localStatsHumanSeat >= 0;
+    return humanSolo ? this.localStatsHumanSeat : this.state.current;
+  }
+
+  // Центр стола — старт анимации взятия. Если стол ещё не измерен,
+  // берём центр экрана.
+  private drawCenterRect(ts: { x: number; y: number }): { x: number; y: number; w: number; h: number } {
+    const view = rectOf(this.rowsScroll);
+    const cx = view.w > 1 ? view.x + view.w / 2 : viewWidth() / 2;
+    const cy = view.h > 1 ? view.y + view.h / 2 : viewHeight() / 2;
+    return { x: cx - ts.x / 2, y: cy - ts.y / 2, w: ts.x, h: ts.y };
+  }
+
+  // Крупная карточка в центре: вспышка, ореол, подпись «берёт фишку»,
+  // затем полёт к чипу соперника или к фишке в руке. Цель вычисляется в
+  // момент старта полёта: рука к этому времени уже разложена.
+  private playDrawReveal(
+    seat: number,
+    face: TileFace | null,
+    faceUp: boolean,
+    target: () => { cx: number; cy: number; w: number; h: number } | null,
+  ): void {
+    if (!this.running || !this.flightLayer) return;
+    this.drawRevealCount += 1;
+    const ts = tileSize();
+    const big = { x: Math.round(ts.x * 1.55), y: Math.round(ts.y * 1.55) };
+    const center = this.drawCenterRect(big);
+    const fig = new TileFigure(
+      face ?? { id: 0, color: 0, value: 0, is_joker: false },
+      !faceUp,
+      {},
+      big,
+    );
+    const card = fig.root;
+    card.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    card.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    card.left = px(center.x);
+    card.top = px(center.y);
+    card.zIndex = 3000;
+    card.isPointerBlocker = false;
+    card.scaleX = 0.45;
+    card.scaleY = 0.45;
+    card.alpha = 0;
+    this.flightLayer.addControl(card);
+
+    const glowSize = Math.round(big.x * 1.8);
+    const glow = new Ellipse('drawGlow');
+    glow.width = px(glowSize);
+    glow.height = px(glowSize);
+    glow.thickness = 4;
+    glow.color = '#FFD54F';
+    glow.background = 'rgba(255,213,79,0.10)';
+    glow.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    glow.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    glow.left = px(center.x + big.x / 2 - glowSize / 2);
+    glow.top = px(center.y + big.y / 2 - glowSize / 2);
+    glow.zIndex = 2999;
+    glow.isPointerBlocker = false;
+    glow.alpha = 0;
+    this.flightLayer.addControl(glow);
+
+    const isLocal = seat === this.shownHandSeat();
+    const name = this.state ? this.state.playerName(seat) : '';
+    // «Вы берёт» — неграмотно; для своего места отдельная форма.
+    const text = isLocal || name === t('Вы')
+      ? t('Вы берёте фишку')
+      : t('%s берёт фишку', name);
+    const labelFont = fs(15);
+    const labelW = Math.min(viewWidth() - 24, 320);
+    const labelH = Math.ceil(labelFont * 1.5);
+    const label = mkLabel(text, {
+      color: '#FFE9B0', fontSize: labelFont, width: labelW, height: labelH,
+      align: 'center', hAlign: 'center', vAlign: 'center', noWrap: true,
+    });
+    label.outlineColor = 'rgba(24,16,4,0.85)';
+    label.outlineWidth = 3;
+    label.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    label.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    label.left = px(center.x + big.x / 2 - labelW / 2);
+    label.top = px(center.y + big.y + 6);
+    label.zIndex = 3001;
+    label.alpha = 0;
+    label.isHitTestVisible = false;
+    label.isPointerBlocker = false;
+    this.flightLayer.addControl(label);
+
+    const POP = 200;
+    const HOLD = 280;
+    const FLY = 480;
+    const start = performance.now();
+    let cleaned = false;
+    const cleanup = (): void => {
+      if (cleaned) return;
+      cleaned = true;
+      this.drawRevealCount = Math.max(0, this.drawRevealCount - 1);
+      for (const c of [card, glow, label]) {
+        if (c.parent) c.parent.removeControl(c);
+      }
+    };
+    let targetRect: { cx: number; cy: number; w: number; h: number } | null = null;
+    let targetResolved = false;
+    let flyMs = 300;
+    const tick = (now: number): void => {
+      if (!this.running || card.parent !== this.flightLayer) {
+        cleanup();
+        return;
+      }
+      const t = now - start;
+      let scale = 1.12;
+      let alpha = 1;
+      let cx = center.x;
+      let cy = center.y;
+      if (t < POP) {
+        const k = Math.max(0, t / POP);
+        const e = 1 - (1 - k) ** 3;
+        scale = 0.45 + 0.75 * e;
+        alpha = e;
+      } else if (t < POP + HOLD) {
+        scale = 1.2 - 0.08 * ((t - POP) / HOLD);
+      } else {
+        if (!targetResolved) {
+          targetRect = target();
+          targetResolved = true;
+          flyMs = targetRect ? FLY : 300;
+        }
+        const k = Math.min(1, (t - POP - HOLD) / flyMs);
+        if (targetRect) {
+          const e = 1 - (1 - k) ** 2;
+          const endScale = Math.max(0.25, targetRect.w / big.x);
+          cx = center.x + (targetRect.cx - big.x / 2 - center.x) * e;
+          cy = center.y + (targetRect.cy - big.y / 2 - center.y) * e;
+          scale = 1.12 + (endScale - 1.12) * e;
+          alpha = 1 - k;
+        } else {
+          scale = 1.12 - 0.16 * k;
+          alpha = 1 - k;
+        }
+      }
+      card.left = px(cx);
+      card.top = px(cy);
+      card.scaleX = scale;
+      card.scaleY = scale;
+      card.alpha = alpha;
+      const gs = glowSize * (0.65 + 0.45 * Math.min(1, t / (POP + HOLD)));
+      glow.width = px(gs);
+      glow.height = px(gs);
+      glow.left = px(cx + big.x / 2 - gs / 2);
+      glow.top = px(cy + big.y / 2 - gs / 2);
+      glow.alpha = Math.max(0, 0.55 * (1 - Math.max(0, t - POP - HOLD) / flyMs));
+      label.left = px(cx + big.x / 2 - labelW / 2);
+      label.top = px(cy + big.y + 6);
+      const labelIn = Math.min(1, t / POP);
+      // Подпись не летит до самого лотка: гаснет в первые ~0,2 с полёта,
+      // чтобы не наезжать на нижние кнопки.
+      const labelOut = Math.max(0, 1 - Math.max(0, t - POP - HOLD) / 220);
+      label.alpha = labelIn * labelOut;
+      if (t < POP + HOLD + flyMs) window.requestAnimationFrame(tick);
+      else cleanup();
+    };
+    window.requestAnimationFrame(tick);
+  }
+
+  // Бейдж «+1» у чипа держим 8 секунд: этого хватает, чтобы заметить
+  // взятие, и он не остаётся навсегда, если больше никто не берёт.
+  private showDrawBadge(seat: number): void {
     this.drewSeat = seat;
+    if (this.drawBadgeTimer) window.clearTimeout(this.drawBadgeTimer);
+    this.drawBadgeTimer = window.setTimeout(() => {
+      this.drawBadgeTimer = 0;
+      if (this.drewSeat !== seat) return;
+      this.drewSeat = -1;
+      if (this.running) this.rebuildChips();
+    }, 8000);
+  }
+
+  // Короткий импульс колоды: взятие видно даже если смотреть на руку, а не
+  // на чипы игроков.
+  private pulseDeck(): void {
+    if (!this.deckBtn || !this.running) return;
+    const start = performance.now();
+    const tick = (now: number): void => {
+      const k = Math.min(1, (now - start) / 380);
+      const s = 1 + Math.sin(k * Math.PI) * 0.09;
+      this.deckBtn.scaleX = s;
+      this.deckBtn.scaleY = s;
+      if (k < 1) window.requestAnimationFrame(tick);
+      else {
+        this.deckBtn.scaleX = 1;
+        this.deckBtn.scaleY = 1;
+      }
+    };
+    window.requestAnimationFrame(tick);
+  }
+
+  // Взятие соперником: крупная рубашка появляется в центре стола и летит
+  // к его чипу. Это единственный видимый след взятия у чужих игроков,
+  // поэтому старт из центра важнее траектории от кнопки колоды.
+  private flyDrawnToSeat(seat: number): void {
+    if (!this.state) return;
+    const ts = tileSize();
+    const target = this.chipSpawnRect(seat, ts);
+    if (target.y < 0) return;
+    this.playDrawReveal(seat, null, false, () => ({
+      cx: target.x + ts.x / 2,
+      cy: target.y + ts.y / 2,
+      w: ts.x * 0.55,
+      h: ts.y * 0.55,
+    }));
   }
 
   // Место взяло из колоды: рука выросла на одну при том же столе и без
@@ -1107,6 +1380,7 @@ export class OfflineGame {
     this.hintTileIds.clear();
     this.initLocalStats();
     this.resetDrawMark();
+    this.startHandBob();
     // новый матч: очередь показа и её метки — с чистого листа
     this.presentGen += 1;
     this.presentQueue = [];
@@ -1244,7 +1518,7 @@ export class OfflineGame {
       // ширина обрезала начало подписи.
       const width = Math.min(
         Math.max(140, viewWidth() - 40),
-        Math.ceil(measureTextWidth(this.modeLab.text, this.modeLab.fontSizeInPixels)) + 26,
+        Math.ceil(measureTextWidth(this.modeLab.text, this.modeLab.fontSizeInPixels / measureScale())) + 26,
       );
       this.modePill.width = px(width);
       this.modeLab.width = px(width - 8);
@@ -1355,7 +1629,9 @@ export class OfflineGame {
       const drawSeat = (curSeat - 1 + nSeats) % nSeats;
       if (prev && drawSeat >= 0 && drawSeat !== view.you
         && this.seatDrew(prev, view, drawSeat)) {
-        this.drewSeat = drawSeat;
+        this.showDrawBadge(drawSeat);
+        this.flyDrawnToSeat(drawSeat);
+        this.pulseDeck();
       }
       // пока летит сегмент чужого хода, виды не пересобираем: пересборка
       // убивает полёт. Данные уже применены — откладываем только показ.
@@ -1489,6 +1765,12 @@ export class OfflineGame {
     this.presentBusy = true;
     const gen = this.presentGen;
     while (this.presentQueue.length > 0 && gen === this.presentGen && this.running) {
+      // Взятие из колоды: не запускаем титр/шаги поверх крупной карточки —
+      // затемнение титра спрятало бы всю анимацию.
+      if (this.drawRevealCount > 0) {
+        await new Promise<void>((r) => window.setTimeout(r, 80));
+        continue;
+      }
       // Немедленный DRAFT может проигрываться, пока эта очередь ждёт титр;
       // не запускаем следующий committed-сегмент поверх его анимации.
       if (this.flightActive) {
@@ -2551,8 +2833,27 @@ export class OfflineGame {
     this.serverErrorRows = new Map<number, string>();
   }
 
+  // Лёгкое покачивание фишек в руке. Амплитуда ~0.7°: рука «живая», но
+  // попадать пальцем по фишке и перетаскивать её не мешает.
+  private startHandBob(): void {
+    const gen = ++this.handBobGen;
+    const start = performance.now();
+    const tick = (now: number): void => {
+      if (gen !== this.handBobGen || !this.running) return;
+      const t = (now - start) / 1000;
+      for (let i = 0; i < this.handFigs.length; i += 1) {
+        const fig = this.handFigs[i];
+        if (!fig.root.parent) continue;
+        fig.root.rotation = Math.sin(t * 1.45 + i * 0.55) * 0.018;
+      }
+      window.requestAnimationFrame(tick);
+    };
+    window.requestAnimationFrame(tick);
+  }
+
   // Останов таймеров при уходе с экрана (без утечек interval).
   stopTimers(): void {
+    this.handBobGen += 1;
     this.cancelActiveDrag();
     this.cancelTableScroll();
     this.cancelBotTableScroll();
@@ -2588,6 +2889,10 @@ export class OfflineGame {
     if (this.toastTimer) {
       window.clearTimeout(this.toastTimer);
       this.toastTimer = 0;
+    }
+    if (this.drawBadgeTimer) {
+      window.clearTimeout(this.drawBadgeTimer);
+      this.drawBadgeTimer = 0;
     }
     this.sending = false;
     this.hintTileIds.clear();
@@ -2718,11 +3023,12 @@ export class OfflineGame {
     // Точная высота после реального переноса глифов (оценка выше нужна
     // только для первого кадра до layout-прохода).
     window.requestAnimationFrame(() => {
-      const th = Math.ceil(titleLab.computeExpectedHeight());
-      if (th > 0) titleLab.height = px(Math.max(titleLab.heightInPixels, th));
-      const nh = Math.ceil(nameLab.computeExpectedHeight());
-      if (nh > 0) nameLab.height = px(Math.max(nameLab.heightInPixels, nh));
-      const actualContentH = titleLab.heightInPixels + nameLab.heightInPixels + 24 + passButtonH + 16 * 3;
+      const s = measureScale();
+      const th = Math.ceil(titleLab.computeExpectedHeight() / s);
+      if (th > 0) titleLab.height = px(Math.max(titleLab.heightInPixels / s, th));
+      const nh = Math.ceil(nameLab.computeExpectedHeight() / s);
+      if (nh > 0) nameLab.height = px(Math.max(nameLab.heightInPixels / s, nh));
+      const actualContentH = titleLab.heightInPixels / s + nameLab.heightInPixels / s + 24 + passButtonH + 16 * 3;
       passContentH = actualContentH;
       col.height = px(passContentH);
       if (passContentH > passScrollH && !insideScroll) {
@@ -3183,6 +3489,11 @@ export class OfflineGame {
     const slots = this.tileSlotKeys();
     const reorderedRows = this.reorderedRowIds(before);
     const pending: { source: TileSnapshot; target: TileFigure; ghost: TileFigure; fade: boolean }[] = [];
+    // Взятие из колоды: пока в центре висит крупная карточка, не гоняем
+    // тенями всю руку из-за пересортировки — иначе вокруг неё одновременно
+    // летает десяток фишек и «взятие» теряется. Остальные просто встают
+    // на новые места сразу.
+    const skipReorder = this.drawRevealCount > 0;
 
     // Сначала определяем только реально сдвинувшиеся слоты и прячем их
     // синхронно с refresh. Иначе Babylon успевал один кадр показать новые
@@ -3194,6 +3505,7 @@ export class OfflineGame {
         previous.slot === slots.get(id)
         && (previous.rowId === undefined || !reorderedRows.has(previous.rowId))
       ))) continue;
+      if (skipReorder && !origin) continue;
       const source = origin ?? previous;
       if (!source) continue;
       target.hideBadgeForFlight();
@@ -3418,9 +3730,11 @@ export class OfflineGame {
           if (mult > 1) chipText += ` · x${mult % 1 === 0 ? mult : mult.toFixed(1)}`;
         }
       }
-      if (i === this.drewSeat) chipText += t(' · взял');
       if (!this.state!.isConnectedPlayer(i) && !isBot) chipText += t(' · нет связи');
-      const chipWidth = Math.max(140, Math.ceil(measureTextWidth(chipText, fs(11))) + 56);
+      const drew = i === this.drewSeat;
+      const drawTagH = drew ? Math.max(22, Math.min(38, Math.ceil(fs(11) * 1.5))) : 0;
+      const drawTagW = drew ? Math.max(40, Math.ceil(measureTextWidth('+1', fs(11), true)) + 28) : 0;
+      const chipWidth = Math.max(140, Math.ceil(measureTextWidth(chipText, fs(11))) + 56 + (drew ? drawTagW + 8 : 0));
 
       const chip = new Container('chip');
       chip.width = px(chipWidth);
@@ -3431,8 +3745,8 @@ export class OfflineGame {
       const fill = new Rectangle('chipFill');
       fill.cornerRadius = 8;
       fill.thickness = 1;
-      fill.color = isCur ? '#FFD54F' : '#ffffff30';
-      fill.background = isCur ? '#FFD54F33' : '#ffffff12';
+      fill.color = isCur ? '#FFD54F' : (drew ? '#FFB300' : '#ffffff30');
+      fill.background = isCur ? '#FFD54F33' : (drew ? '#FFB30020' : '#ffffff12');
       fill.width = '100%';
       fill.height = '100%';
       fill.isHitTestVisible = false;
@@ -3451,11 +3765,44 @@ export class OfflineGame {
       chip.addControl(av);
       const label = mkLabel(chipText, {
         fontSize: fs(11), color: isCur ? SKIN.gold : '#ffffffB0',
-        width: chipWidth - 46, height: 40, hAlign: 'left', noWrap: true,
+        width: chipWidth - 46 - (drew ? drawTagW + 8 : 0), height: 40, hAlign: 'left', noWrap: true,
       });
       label.textHorizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
       label.left = px(40);
       chip.addControl(label);
+      if (drew) {
+        // Янтарный бейдж «рубашка +1»: взятие видно у любого игрока и не
+        // теряется в мелком хвосте текста.
+        const tag = new Rectangle('chipDrawTag');
+        tag.width = px(drawTagW);
+        tag.height = px(drawTagH);
+        tag.cornerRadius = 6;
+        tag.background = '#FFB300';
+        tag.thickness = 0;
+        tag.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
+        tag.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        tag.left = px(-5);
+        tag.isHitTestVisible = false;
+        tag.isPointerBlocker = false;
+        chip.addControl(tag);
+        const tileIcon = new GuiImage('chipDrawTile', menuIconTexture('cards', '#3A2A00', 32));
+        tileIcon.width = px(13);
+        tileIcon.height = px(13);
+        tileIcon.stretch = GuiImage.STRETCH_FILL;
+        tileIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+        tileIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
+        tileIcon.left = px(5);
+        tileIcon.isHitTestVisible = false;
+        tag.addControl(tileIcon);
+        const plusLab = mkLabel('+1', {
+          color: '#3A2A00', fontSize: fs(11), width: px(drawTagW - 20), height: drawTagH,
+          align: 'center', hAlign: 'right', vAlign: 'center', noWrap: true,
+        });
+        plusLab.fontWeight = 'bold';
+        plusLab.left = px(-4);
+        plusLab.isHitTestVisible = false;
+        tag.addControl(plusLab);
+      }
       this.chipsRow.addControl(chip);
     }
   }
@@ -3640,7 +3987,7 @@ export class OfflineGame {
     const raw = sc._verticalBar?.value;
     const value = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw as number)) : 0;
     win.left = px(0);
-    win.top = px(-Math.max(0, content - view) * value);
+    win.top = px(-Math.max(0, content - view) / measureScale() * value);
     m.left = 0;
     m.top = 0;
   }
@@ -3782,10 +4129,19 @@ export class OfflineGame {
     if (!row) return marks;
     const tile = row.tiles[src.index];
     if (!tile) return marks;
-    // Ход бота не помечаем как «свою» выкладку: галочки и зелёные рамки —
-    // только для хода человека (в hot-seat — для того, кто держит устройство).
-    if (this.state.turn_placed.includes(tile) && !this.currentPlayerIsBot()) marks.draft = true;
-    else if (this.state.last_turn_tile_ids.includes(tile.id)) marks.last = true;
+    // Ход бота не помечаем как «свою» выкладку: зелёные рамки и
+    // полупрозрачность — только для хода человека. Но фишки, выложенные
+    // ботом в ЭТОМ ходу, получают и янтарную рамку, и галочку: иначе после
+    // хода второго бота фишки обоих выглядели одинаково. Янтарная рамка
+    // остаётся у прошлого хода, галочка — только у текущего.
+    if (this.state.turn_placed.includes(tile)) {
+      if (this.currentPlayerIsBot()) {
+        marks.last = true;
+        marks.drawn = true;
+      } else {
+        marks.draft = true;
+      }
+    } else if (this.state.last_turn_tile_ids.includes(tile.id)) marks.last = true;
     return marks;
   }
 
@@ -4228,30 +4584,20 @@ export class OfflineGame {
       void this.doDrawOnline();
       return;
     }
-    const deckRect = rectOf(this.deckBtn);
     const drawingSeat = this.state.current;
     const res = this.state.drawFromDeck();
     if (res.ok) {
       play('draw');
-      if (res.tile && deckRect.w > 0 && deckRect.h > 0) {
-        const ts = tileSize();
-        this.flightOrigins.set(res.tile.id, {
-          face: res.tile,
-          rect: {
-            x: deckRect.x + deckRect.w / 2 - ts.x / 2,
-            y: deckRect.y + deckRect.h / 2 - ts.y / 2,
-            w: ts.x,
-            h: ts.y,
-          },
-        });
-      }
+      // Стартовую точку полёта и крупную карточку в центре ставит noteDraw:
+      // у кнопки колоды анимацию легко не заметить.
       if (res.tile) this.noteDraw(drawingSeat, res.tile.id);
       this.hintTileIds.clear();
-      this.toast(res.tile ? (res.tile.is_joker ? '★' : String(res.tile.value)) : '');
       this.refresh();
+      // Ход передаём только после того, как взятие доиграет: титр хода
+      // затемняет экран и иначе закрывает полёт фишки в руку.
       window.setTimeout(() => {
         if (this.running) this.checkPassOrBot();
-      }, DROP_MS);
+      }, DRAW_ANIM_MS);
     } else {
       this.toast(res.reason);
     }
@@ -4630,8 +4976,8 @@ export class OfflineGame {
   private updateDragHover(g: { x: number; y: number }): void {
     const dd = this.dragData;
     if (!dd) return;
-    const pw = dd.previewHost.widthInPixels || tileSize().x;
-    const ph = dd.previewHost.heightInPixels || tileSize().y;
+    const pw = dd.previewHost.widthInPixels / measureScale() || tileSize().x;
+    const ph = dd.previewHost.heightInPixels / measureScale() || tileSize().y;
     dd.previewHost.left = pxa(Math.round(g.x - pw / 2));
     dd.previewHost.top = pxa(Math.round(g.y - ph / 2));
     const handRect = rectOf(this.handPanel);
@@ -5015,7 +5361,9 @@ export class OfflineGame {
     const fig = this.rowFigs.find((item) => item.rowId === rowId);
     if (!fig) return;
     const rect = rectOf(fig.root);
-    this.showCoinBurst(rect.x + rect.w / 2, rect.y + 6, delta, n >= 9);
+    const bigCombo = n >= 9 || (check.kind === 'set' && n >= 4)
+      || row.tiles.some((tile) => tile.is_joker);
+    this.showCoinBurst(rect.x + rect.w / 2, rect.y + 6, delta, bigCombo);
   }
 
   private showCoinBurst(x: number, y: number, amount: number, big: boolean): void {
@@ -5049,21 +5397,124 @@ export class OfflineGame {
     });
     total.left = px(x - 80);
     total.top = px(y - 12);
-    total.zIndex = 781;
+    total.zIndex = 786;
     total.outlineColor = 'rgba(0,0,0,0.55)';
     total.outlineWidth = 3;
     total.isHitTestVisible = false;
     total.isPointerBlocker = false;
     this.boardRoot.addControl(total);
     const start = performance.now();
+    total.scaleX = big ? 0.55 : 0.8;
+    total.scaleY = total.scaleX;
     const tick = (now: number): void => {
       const k = Math.min(1, (now - start) / 950);
       total.top = px(y - 12 - 56 * k);
       total.alpha = 1 - k;
+      if (big) {
+        // Короткий «пружинный» подскок: надпись становится заметной даже
+        // боковым зрением, а потом плавно улетает.
+        const pop = k < 0.22 ? 0.55 + (k / 0.22) * 0.75 : Math.max(1, 1.3 - (k - 0.22) * 0.55);
+        total.scaleX = pop;
+        total.scaleY = pop;
+      }
       if (k < 1) window.requestAnimationFrame(tick);
       else this.boardRoot.removeControl(total);
     };
     window.requestAnimationFrame(tick);
+
+    if (!big) return;
+    // Салют за сложную комбинацию: золотые лучи разлетаются от ряда и
+    // гаснут, плюс расширяющееся кольцо. Всё живёт на boardRoot и само
+    // удаляется, чтобы пересборка экрана не оставляла мусора.
+    const rays = 20;
+    for (let i = 0; i < rays; i += 1) {
+      const angle = (i / rays) * Math.PI * 2 + Math.random() * 0.12;
+      const len = Math.round(18 + Math.random() * 16);
+      const ray = new Rectangle('saluteRay');
+      ray.width = px(4);
+      ray.height = px(len);
+      ray.thickness = 0;
+      ray.cornerRadius = 2;
+      ray.background = i % 3 === 0 ? '#FFF3C4' : (i % 3 === 1 ? '#FFD54F' : '#FFB300');
+      ray.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+      ray.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+      ray.left = px(x - 2);
+      ray.top = px(y - len / 2);
+      ray.rotation = angle;
+      ray.zIndex = 782;
+      ray.isHitTestVisible = false;
+      ray.isPointerBlocker = false;
+      this.boardRoot.addControl(ray);
+      const delay = Math.random() * 120;
+      const rayStart = performance.now() + delay;
+      const distMax = 90 + Math.random() * 60;
+      const fly = (now: number): void => {
+        const k = Math.min(1, Math.max(0, (now - rayStart) / 850));
+        const dist = distMax * k;
+        ray.left = px(x - 2 + Math.cos(angle) * dist);
+        ray.top = px(y - len / 2 + Math.sin(angle) * dist);
+        ray.alpha = 1 - k;
+        if (k < 1) window.requestAnimationFrame(fly);
+        else this.boardRoot.removeControl(ray);
+      };
+      window.requestAnimationFrame(fly);
+    }
+    // Яркая вспышка в центре салюта — короткий «хлопок».
+    const flash = new Ellipse('saluteFlash');
+    flash.thickness = 0;
+    flash.background = '#FFF3C4';
+    flash.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    flash.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    flash.zIndex = 783;
+    flash.isHitTestVisible = false;
+    flash.isPointerBlocker = false;
+    let flashSize = 10;
+    flash.width = px(flashSize);
+    flash.height = px(flashSize);
+    flash.left = px(x - flashSize / 2);
+    flash.top = px(y - flashSize / 2);
+    this.boardRoot.addControl(flash);
+    const flashStart = performance.now();
+    const flashTick = (now: number): void => {
+      const k = Math.min(1, (now - flashStart) / 260);
+      flashSize = 10 + 46 * k;
+      flash.width = px(flashSize);
+      flash.height = px(flashSize);
+      flash.left = px(x - flashSize / 2);
+      flash.top = px(y - flashSize / 2);
+      flash.alpha = 0.85 * (1 - k);
+      if (k < 1) window.requestAnimationFrame(flashTick);
+      else this.boardRoot.removeControl(flash);
+    };
+    window.requestAnimationFrame(flashTick);
+    const ring = new Ellipse('saluteRing');
+    ring.thickness = 3;
+    ring.color = '#FFD54F';
+    ring.background = 'rgba(0,0,0,0)';
+    ring.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
+    ring.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
+    ring.zIndex = 781;
+    ring.isHitTestVisible = false;
+    ring.isPointerBlocker = false;
+    let ringSize = 18;
+    ring.width = px(ringSize);
+    ring.height = px(ringSize);
+    ring.left = px(x - ringSize / 2);
+    ring.top = px(y - ringSize / 2);
+    this.boardRoot.addControl(ring);
+    const ringStart = performance.now();
+    const ringTick = (now: number): void => {
+      const k = Math.min(1, (now - ringStart) / 620);
+      ringSize = 18 + 118 * k;
+      ring.width = px(ringSize);
+      ring.height = px(ringSize);
+      ring.left = px(x - ringSize / 2);
+      ring.top = px(y - ringSize / 2);
+      ring.alpha = 1 - k;
+      if (k < 1) window.requestAnimationFrame(ringTick);
+      else this.boardRoot.removeControl(ring);
+    };
+    window.requestAnimationFrame(ringTick);
   }
 
   private applyDrop(
@@ -5124,22 +5575,10 @@ export class OfflineGame {
     if (!this.state) return;
     void tiles;
     if (action === 'draw') {
-      const deckRect = rectOf(this.deckBtn);
       const drawSeat = this.state.current;
       const drawn = this.state.drawFromDeck();
+      // Стартовую точку и крупную карточку в центре ставит noteDraw.
       if (drawn.tile) this.noteDraw(drawSeat, drawn.tile.id);
-      if (drawn.tile && deckRect.w > 0 && deckRect.h > 0) {
-        const ts = tileSize();
-        this.flightOrigins.set(drawn.tile.id, {
-          face: drawn.tile,
-          rect: {
-            x: deckRect.x + deckRect.w / 2 - ts.x / 2,
-            y: deckRect.y + deckRect.h / 2 - ts.y / 2,
-            w: ts.x,
-            h: ts.y,
-          },
-        });
-      }
       // drawFromDeck сам вызывает advance(), поэтому endTurn здесь дал бы
       // боту лишний ход и перескочил бы ещё одного игрока.
       setTimeout(() => {
@@ -5344,7 +5783,8 @@ function rectOf(c: Control | null): { x: number; y: number; w: number; h: number
   try {
     const m = (c as unknown as { _currentMeasure?: { left: number; top: number; width: number; height: number } })._currentMeasure;
     if (m && Number.isFinite(m.left) && Number.isFinite(m.top)) {
-      return { x: m.left, y: m.top, w: m.width, h: m.height };
+      const s = measureScale();
+      return { x: m.left / s, y: m.top / s, w: m.width / s, h: m.height / s };
     }
   } catch {
     // нет измерения

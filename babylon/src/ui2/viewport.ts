@@ -22,3 +22,13 @@ export function viewHeight(): number {
   if (height > 0) return height;
   return typeof window === 'undefined' ? 0 : window.innerHeight;
 }
+
+// Сколько физических пикселей приходится на один логический. Babylon GUI
+// при включённом idealWidth меряет контролы в физических пикселях холста,
+// а весь остальной код (px, шрифты, указатель) — в логических. На границе
+// «мера -> координата» делим на этот коэффициент.
+export function measureScale(): number {
+  const el = gameCanvas();
+  if (!el || el.clientWidth <= 0) return 1;
+  return Math.max(1, el.width / el.clientWidth);
+}
