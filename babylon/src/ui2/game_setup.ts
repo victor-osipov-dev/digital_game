@@ -43,7 +43,7 @@ import type { MenuIconName } from './skin_art';
 import { botCharacterFor } from '../core/meta';
 import { viewHeight, viewWidth } from './viewport';
 import { applySoundPreference, applyVolumePreferences } from '../core/sound';
-import { isSoundEnabled, setSoundEnabled } from '../core/audio';
+import { isSoundEnabled, play, setSoundEnabled } from '../core/audio';
 
 type Host = import('@babylonjs/gui').Container;
 
@@ -516,7 +516,28 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
   });
 
   // ===== громкость музыки и эффектов =====
-  const applyVolumes = (): void => applyVolumePreferences(S.music_volume, S.sfx_volume);
+  // Держим значения отдельно от снимка настроек S: saveSettings() заменяет
+  // объект настроек, и старый снимок переставал видеть актуальные громкости.
+  const volumes = { music: S.music_volume, sfx: S.sfx_volume };
+  const applyVolumes = (): void => applyVolumePreferences(volumes.music, volumes.sfx);
+  // Страховка от потерянного pointerup: даже если палец ушёл за пределы
+  // ползунка и отпускание не дошло, громкость всё равно сохранится.
+  let volSaveTimer = 0;
+  const saveVolumesSoon = (): void => {
+    if (volSaveTimer) window.clearTimeout(volSaveTimer);
+    volSaveTimer = window.setTimeout(() => {
+      volSaveTimer = 0;
+      saveSettings({ music_volume: volumes.music, sfx_volume: volumes.sfx });
+    }, 500);
+  };
+  const commitVolumes = (): void => {
+    if (volSaveTimer) {
+      window.clearTimeout(volSaveTimer);
+      volSaveTimer = 0;
+    }
+    applyVolumes();
+    saveSettings({ music_volume: volumes.music, sfx_volume: volumes.sfx });
+  };
   const volumeRow = (
     label: string,
     value: number,
@@ -549,14 +570,22 @@ export function openGameSetupOverlay(parent: Host, onDone: () => void): void {
   volumeRow(
     t('Музыка'),
     S.music_volume,
-    (v) => { S.music_volume = v; applyVolumes(); },
-    (v) => { S.music_volume = v; saveSettings({ music_volume: v }); },
+    (v) => { volumes.music = v; applyVolumes(); saveVolumesSoon(); },
+    (v) => {
+      volumes.music = v;
+      commitVolumes();
+    },
   );
   volumeRow(
     t('Эффекты'),
     S.sfx_volume,
-    (v) => { S.sfx_volume = v; applyVolumes(); },
-    (v) => { S.sfx_volume = v; saveSettings({ sfx_volume: v }); },
+    (v) => { volumes.sfx = v; applyVolumes(); saveVolumesSoon(); },
+    (v) => {
+      volumes.sfx = v;
+      commitVolumes();
+      // Короткий щелчок — сразу слышно, насколько громко будут эффекты.
+      play('click');
+    },
   );
 
   // ===== варианты: сложность, текст, карточки, язык =====

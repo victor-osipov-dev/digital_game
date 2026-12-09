@@ -135,6 +135,11 @@ function activeModalLayers(): Container[] {
   for (const l of [...modalLayers]) if (!l.parent) modalLayers.delete(l);
   return [...modalLayers];
 }
+
+/** Открыта ли сейчас модалка поверх экрана (настройки, магазин, список). */
+export function hasActiveModalLayer(): boolean {
+  return activeModalLayers().some((l) => l.isVisible);
+}
 function isAncestorOf(anc: Control, node: Control): boolean {
   let c: Control | null = node;
   while (c) {
@@ -143,8 +148,7 @@ function isAncestorOf(anc: Control, node: Control): boolean {
   }
   return false;
 }
-export function registerModalLayer(layer: Container): () => void {
-  modalLayers.add(layer);
+export function registerModalLayer(layer: Container): () => void {  modalLayers.add(layer);
   type RemovalObserver = Parameters<Container['onControlRemovedObservable']['remove']>[0];
   const subscriptions: Array<{ container: Container; observer: RemovalObserver }> = [];
   let active = true;
@@ -1157,6 +1161,22 @@ export function installGlobalTouchGuard(rootControl: Control): void {
     };
     return walk(rootControl);
   };
+  // Ползунки громкости сами ведут drag. Раньше guard считал движение пальца
+  // «свайпом» и гасил pointermove — в меню ползунок замирал, хотя в игре
+  // успевал сработать. Такие контролы не трогаем.
+  const isSliderAt = (x: number, y: number): boolean => {
+    const walk = (c: unknown): boolean => {
+      if (!c) return false;
+      const cc = c as { children?: unknown[]; name?: string };
+      if (!pointIn(c, x, y)) return false;
+      if (cc.name === 'srowSlider' || c instanceof Slider) return true;
+      for (const child of [...(cc.children ?? [])].reverse()) {
+        if (walk(child)) return true;
+      }
+      return false;
+    };
+    return walk(rootControl);
+  };
   // Полоса прокрутки — штатный drag Babylon: guard её не трогает, иначе
   // нативный захват ползунка ломается (pointermove не доходит до canvas).
   const isOnAnyScrollbar = (x: number, y: number): boolean => {
@@ -1199,6 +1219,7 @@ export function installGlobalTouchGuard(rootControl: Control): void {
     if (e.pointerType !== 'touch') return;
     const g = toGui(e);
     if (isTileAt(g.x, g.y)) return;
+    if (isSliderAt(g.x, g.y)) return;
     if (isOnAnyScrollbar(g.x, g.y)) return;
     pid = e.pointerId;
     sx = e.clientX;
@@ -1545,7 +1566,10 @@ export function dropdownRow(
   // Подпись кнопки подгоняем под ширину: длинные значения («Невозможный»)
   // иначе упираются в края. Базовый шрифт запоминаем, чтобы при выборе
   // короткого значения размер вернулся к прежнему.
-  const btnBaseFont = (btn.fontSizeInPixels || fontSize) / measureScale();
+  // Базовый шрифт берём из переданного значения: у ещё не добавленной в
+  // дерево кнопки fontSizeInPixels не учитывает idealRatio, и деление на
+  // measureScale() уменьшало подпись вдвое.
+  const btnBaseFont = fontSize;
   const applyBtnText = (s: string): void => {
     btn.textBlock!.text = s;
     const avail = Math.max(10, btnW - 20);

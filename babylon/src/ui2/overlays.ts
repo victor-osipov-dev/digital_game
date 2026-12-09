@@ -559,8 +559,10 @@ export function openSettingsOverlay(
   const panelWidth = Math.min(vw - 24, 440);
   const panelHeight = Math.min(vh - 24, 560);
   const contentWidth = panelWidth - 36;
-  const fieldFont = fs(15);
-  const fieldHeight = Math.max(42, Math.ceil(fieldFont * 1.35) + 14);
+  // Кнопки выбора размера текста/карточек и языка читаются на телефоне:
+  // раньше 15 px терялось рядом с крупными заголовками.
+  const fieldFont = fs(17);
+  const fieldHeight = Math.max(46, Math.ceil(fieldFont * 1.35) + 16);
   const labelHeight = Math.ceil(fieldFont * 1.35);
   const host = parent as import('@babylonjs/gui').Container;
   const { overlay, close: closeOv } = modalOverlay(host, 'settingsOverlay', { zIndex: 800 });
@@ -648,23 +650,32 @@ export function openSettingsOverlay(
   fields.addControl(chkSound.root);
   // Громкость — отдельно для музыки и эффектов. Значение применяется на
   // ходу перетаскивания, сохраняется при отпускании: иначе каждое движение
-  // ползунка писало бы localStorage десятки раз в секунду.
-  const setMusicVol = (v: number): void => { S.music_volume = v; };
-  const setSfxVol = (v: number): void => { S.sfx_volume = v; };
-  const applyVolumes = (): void => applyVolumePreferences(S.music_volume, S.sfx_volume);
+  // ползунка писало бы localStorage десятки раз в секунду. Держим оба
+  // значения вместе: saveSettings() заменяет объект настроек, и снимок S
+  // перестаёт видеть второе поле.
+  const volumes = { music: S.music_volume, sfx: S.sfx_volume };
+  const applyVolumes = (): void => applyVolumePreferences(volumes.music, volumes.sfx);
   const volMusic = sliderRow(t('Музыка'), S.music_volume, {
     fontSize: fieldFont,
     color: SKIN.gold,
-    onChange: (v) => { setMusicVol(v); applyVolumes(); },
-    onCommit: (v) => { setMusicVol(v); saveSettings({ music_volume: v }); },
+    onChange: (v) => { volumes.music = v; applyVolumes(); },
+    onCommit: (v) => {
+      volumes.music = v;
+      applyVolumes();
+      saveSettings({ music_volume: volumes.music, sfx_volume: volumes.sfx });
+    },
   });
   volMusic.root.width = '100%';
   fields.addControl(volMusic.root);
   const volSfx = sliderRow(t('Эффекты'), S.sfx_volume, {
     fontSize: fieldFont,
     color: SKIN.gold,
-    onChange: (v) => { setSfxVol(v); applyVolumes(); },
-    onCommit: (v) => { setSfxVol(v); saveSettings({ sfx_volume: v }); },
+    onChange: (v) => { volumes.sfx = v; applyVolumes(); },
+    onCommit: (v) => {
+      volumes.sfx = v;
+      applyVolumes();
+      saveSettings({ music_volume: volumes.music, sfx_volume: volumes.sfx });
+    },
   });
   volSfx.root.width = '100%';
   fields.addControl(volSfx.root);

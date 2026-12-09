@@ -127,7 +127,7 @@ interface TileSnapshot {
 
 // Пауза после взятия, прежде чем передать ход/показать титр: анимация
 // (крупная карточка + полёт) должна доиграть, иначе её закрывает затемнение.
-const DRAW_ANIM_MS = 1200;
+const DRAW_ANIM_MS = 1500;
 const BOT_THINK_MS = 1500;
 const BOT_STEP_MS = 550;
 const BOT_MIN_WAIT_MS = 1400;
@@ -395,7 +395,7 @@ export class OfflineGame {
     this.popups.isHitTestVisible = false;
     root.addControl(this.popups);
     this.ctx = {
-      openFor: (a, items, cur, cb, w) => popupList(this.popups, a, items, cur, cb, fs(12), w),
+      openFor: (a, items, cur, cb, w) => popupList(this.popups, a, items, cur, cb, fs(15), w),
     };
 
     const col = new StackPanel('main');
@@ -821,8 +821,10 @@ export class OfflineGame {
     label.isPointerBlocker = false;
     this.flightLayer.addControl(label);
 
-    const POP = 200;
-    const HOLD = 280;
+    const POP = 220;
+    // Дольше держим фишку в центре: за это время успеваешь прочитать,
+    // кто именно взял из колоды.
+    const HOLD = 650;
     const FLY = 480;
     const start = performance.now();
     let cleaned = false;

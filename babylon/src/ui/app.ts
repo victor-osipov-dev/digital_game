@@ -11,7 +11,7 @@ import { dailySeed, dayKey, botCharacterFor, DAILY_BOT_LEVEL } from '../core/met
 import { dailyModifierForSeed } from '../core/daily';
 import type { MenuHost, OfflineHost, OnlineStats, ScreenName, StartMode } from '../ui2/ports';
 import { GameEnvelope, RoomLobbyView } from '../net/protocol';
-import { endInputSession, installGlobalTouchGuard, isInputSessionActive, onInputSessionEnd } from '../ui2/uiskin';
+import { endInputSession, hasActiveModalLayer, installGlobalTouchGuard, isInputSessionActive, onInputSessionEnd } from '../ui2/uiskin';
 import { platform, withInterstitial } from '../platform';
 import { viewWidth } from '../ui2/viewport';
 
@@ -200,6 +200,11 @@ export class App implements MenuHost, OfflineHost {
       return;
     }
     if (this.currentName === 'menu') {
+      // Открыта модалка (настройки партии, магазин, достижения). Пересборка
+      // меню уничтожила бы её вместе с полями и набранным именем: на
+      // телефоне клавиатура меняет высоту canvas, и после каждого тапа по
+      // полю экран пересобирался, а модалка «сама» закрывалась.
+      if (hasActiveModalLayer()) return;
       // Меню строится в пикселях под конкретный размер экрана. При resize
       // и особенно при открытии игры на весь экран его нужно пересобрать,
       // иначе оно остаётся в габаритах прежнего маленького окна.
