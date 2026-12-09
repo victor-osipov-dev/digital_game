@@ -68,19 +68,20 @@ const WHITE90 = 'rgba(255,255,255,0.9)';
 const WHITE85 = 'rgba(255,255,255,0.85)';
 const GREY_THEME: ButtonTheme = {
   bg: NEUTRAL.card, hover: NEUTRAL.cardActive, press: NEUTRAL.overlay,
-  border: 'rgba(255,213,79,0.28)',
+  border: 'rgba(255,255,255,0.08)',
 };
+// Активная вкладка — сплошная золотая плашка с тёмным текстом. Тонкие
+// жёлтые рамки вокруг тёмных кнопок выглядели дёшево и спорили с формой.
 const TAB_ACTIVE: ButtonTheme = {
-  bg: '#2E2A18', hover: '#3A341E', press: '#26220F', border: '#FFD54F',
+  bg: '#FFD54F', hover: '#FFE082', press: '#E0B93F', border: '#FFD54F',
 };
-// Формы комнаты: графитовые карточки и поля, яркое золото в подписях и
-// спокойная зелёная главная кнопка — та же гамма, что в магазине и
-// достижениях, без кислотных оттенков.
+// Формы комнаты: графитовые карточки и поля, яркое золото — только акцент
+// (иконка и фокус), подписи нейтральные, главная кнопка — основной зелёный.
 const FORM_FIELD_THEME: ButtonTheme = {
   bg: NEUTRAL.field, hover: NEUTRAL.fieldFocus, press: NEUTRAL.overlay, border: NEUTRAL.borderStrong,
 };
 const FORM_CTA_THEME: ButtonTheme = {
-  bg: NEUTRAL.action, hover: NEUTRAL.actionHover, press: NEUTRAL.actionPress, border: NEUTRAL.actionBorder,
+  bg: '#2E7D32', hover: '#388E3C', press: '#1B5E20', border: 'rgba(255,255,255,0.10)',
 };
 
 const ROOMS_PAGE_SIZE = 5;
@@ -269,6 +270,9 @@ export class OnlineLobby {
   private roomsPage = 0;
   private busyFlag = false;
   private roomsLoading = false;
+  // Минимальное время показа кольца после нажатия: даже если запрос уже
+  // летит и закончится мгновенно, анимация должна быть видна.
+  private roomsSpinUntil = 0;
   private roomsTab: '' | 'create' | 'code' = '';
   private page: PageName = 'auth';
   private currentRoom: RoomLobbyView | null = null;
@@ -503,7 +507,9 @@ export class OnlineLobby {
     this.yaUpsellBtn.isVisible = platform.id === 'yandex'
       && !!this.app.api.user && !matchesOwnYandexLogin;
     this.yaUpsellLab.isVisible = this.yaUpsellBtn.isVisible;
-    dis(this.refreshBtn, busy || this.roomsLoading || !linked);
+    // Кнопку обновления не гасим во время загрузки: нажатие должно
+    // показывать кольцо, даже если запрос уже летит.
+    dis(this.refreshBtn, !linked || (busy && !this.roomsLoading));
     dis(this.createBtn, busy || !authed);
     dis(this.playBtn, busy || !authed);
     dis(this.joinBtn, busy || !authed);
@@ -771,19 +777,8 @@ export class OnlineLobby {
     this.playBtn.textBlock!.fontWeight = 'bold';
     this.playBtn.onPointerUpObservable.add(() => void this.doQuick());
     page.addControl(this.playBtn);
-    // Геймпад слева и стрелка справа, как на крупной кнопке референса.
-    // Текст остаётся по центру: иконки смещены от его фактической ширины.
-    const playTextW = measureTextWidth(playLabel, playFont, true);
-    const padIcon = new GuiImage('onlPlayPad', menuIconTexture('gamepad', '#FFFFFF', 48));
-    padIcon.width = px(26);
-    padIcon.height = px(26);
-    padIcon.stretch = GuiImage.STRETCH_FILL;
-    padIcon.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
-    padIcon.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    padIcon.left = px(-(playTextW / 2 + 20));
-    padIcon.isHitTestVisible = false;
-    padIcon.isPointerBlocker = false;
-    this.playBtn.addControl(padIcon);
+    // Только стрелка справа: геймпад дублировал смысл кнопки и спорил с
+    // подписью. Текст остаётся по центру.
     const playChev = new GuiImage('onlPlayChev', menuIconTexture('right', '#FFFFFF', 48));
     playChev.width = px(18);
     playChev.height = px(18);
@@ -799,7 +794,7 @@ export class OnlineLobby {
     // кнопка с иконкой кубка.
     const boardLabel = t('Таблица лидеров');
     this.boardBtn = greyButton(boardLabel, 46, fsCapped(15, 1));
-    if (this.boardBtn.textBlock) this.boardBtn.textBlock.color = '#FFE9B0';
+    if (this.boardBtn.textBlock) this.boardBtn.textBlock.color = '#E7EBF1';
     this.boardBtn.onPointerUpObservable.add(() => void this.openBoard());
     page.addControl(this.boardBtn);
     const boardTextW = measureTextWidth(boardLabel, fsCapped(15, 1));
@@ -837,8 +832,8 @@ export class OnlineLobby {
     tabs.height = px(stackTabs ? 46 * 2 + 8 : 46);
     tabs.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
     page.addControl(tabs);
-    this.tabCreateBtn = this.tabButton(t('Создать комнату'), 'create', tabs, !stackTabs, 'people');
-    this.tabCodeBtn = this.tabButton(t('Войти по коду'), 'code', tabs, !stackTabs, 'enter');
+    this.tabCreateBtn = this.tabButton(t('Создать комнату'), 'create', tabs, !stackTabs);
+    this.tabCodeBtn = this.tabButton(t('Войти по коду'), 'code', tabs, !stackTabs);
 
     // --- формы создания и входа: две карточки, видна только выбранная.
     const formLabelFont = fs(12);
@@ -856,7 +851,7 @@ export class OnlineLobby {
         Math.ceil(estimateWrappedTextHeight(wrapped, formInnerW, formLabelFont)),
       );
       const ctl = mkLabel(wrapped, {
-        fontSize: formLabelFont, color: '#E3D3A8', width: formInnerW, height: h,
+        fontSize: formLabelFont, color: '#AEB6C2', width: formInnerW, height: h,
         align: 'left', hAlign: 'left', vAlign: 'top', noWrap: false,
       });
       ctl.isHitTestVisible = false;
@@ -870,7 +865,7 @@ export class OnlineLobby {
       secret = false,
     ): { root: Container; input: InputText; h: number } => {
       const shell = softPanel({
-        bg: '#12151A', border: 'rgba(255,255,255,0.16)', thickness: 1, corner: 12,
+        bg: '#151920', border: 'rgba(255,255,255,0.10)', thickness: 1, corner: 11,
       });
       shell.root.width = '100%';
       shell.root.height = px(formFieldH);
@@ -886,11 +881,11 @@ export class OnlineLobby {
       shell.root.addControl(input);
       input.onFocusObservable.add(() => {
         shell.fill.color = '#FFD54F';
-        shell.fill.background = '#191D24';
+        shell.fill.background = '#1A1F27';
       });
       input.onBlurObservable.add(() => {
-        shell.fill.color = 'rgba(255,255,255,0.16)';
-        shell.fill.background = '#12151A';
+        shell.fill.color = 'rgba(255,255,255,0.10)';
+        shell.fill.background = '#151920';
       });
       return { root: shell.root, input, h: formFieldH };
     };
@@ -912,7 +907,7 @@ export class OnlineLobby {
 
     const makeCard = (): { card: ReturnType<typeof softPanel>; body: StackPanel } => {
       const card = softPanel({
-        bg: '#1F232BF2', border: 'rgba(255,255,255,0.14)', thickness: 1, corner: 16,
+        bg: '#1F232BF2', border: 'rgba(255,255,255,0.08)', thickness: 1, corner: 16,
       });
       card.root.width = '100%';
       const body = new StackPanel('formCardBody');
@@ -944,16 +939,15 @@ export class OnlineLobby {
       row.width = '100%';
       row.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_LEFT;
       const iconBox = new Rectangle('formHeadIcon');
-      iconBox.width = px(44);
-      iconBox.height = px(44);
-      iconBox.cornerRadius = 22;
-      iconBox.thickness = 1;
-      iconBox.color = '#FFD54F';
-      iconBox.background = '#12151A';
+      iconBox.width = px(40);
+      iconBox.height = px(40);
+      iconBox.cornerRadius = 12;
+      iconBox.thickness = 0;
+      iconBox.background = 'rgba(255,213,79,0.14)';
       iconBox.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
       const img = new GuiImage('formHeadImg', menuIconTexture(icon, '#FFD54F', 64));
-      img.width = px(24);
-      img.height = px(24);
+      img.width = px(22);
+      img.height = px(22);
       img.stretch = GuiImage.STRETCH_FILL;
       img.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
       img.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
@@ -962,16 +956,16 @@ export class OnlineLobby {
       row.addControl(iconBox);
 
       const textW = Math.max(80, formInnerW - 56);
-      const titleFont = fitTextFontSize(title, textW, fs(18), 14, true);
+      const titleFont = fitTextFontSize(title, textW, fs(19), 14, true);
       const titleH = Math.ceil(titleFont * 1.3);
       const titleLab = mkLabel(title, {
-        fontSize: titleFont, color: '#FFD54F', width: textW, height: titleH,
+        fontSize: titleFont, color: '#F2F4F8', width: textW, height: titleH,
         align: 'left', hAlign: 'left', vAlign: 'top', noWrap: true,
       });
       titleLab.fontWeight = 'bold';
       titleLab.isHitTestVisible = false;
       row.addControl(titleLab);
-      row.height = px(Math.max(44, titleH));
+      row.height = px(Math.max(40, titleH));
       return row;
     };
 
@@ -1102,7 +1096,20 @@ export class OnlineLobby {
     this.refreshBtn = greyButton('↻', 44, fs(20), 44);
     this.refreshBtn.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_RIGHT;
     this.refreshBtn.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-    this.refreshBtn.onPointerUpObservable.add(() => { void this.refreshRooms(false); });
+    this.refreshBtn.onPointerUpObservable.add(() => {
+      // Нажатие всегда показывает загрузку, даже если обновление уже идёт
+      // под капотом: вторую загрузку не запускаем, ждём текущую.
+      this.roomsSpinUntil = performance.now() + 700;
+      this.setRoomsSpin(true);
+      if (!this.roomsLoading && !this.busyFlag) {
+        void this.refreshRooms(false);
+      } else {
+        // Спиннер не должен крутиться вечно, если запрос так и не начался.
+        window.setTimeout(() => {
+          if (!this.roomsLoading) this.endRoomsSpin();
+        }, 700);
+      }
+    });
     this.roomsSpinner = new GuiImage('roomsSpinner', spinnerTexture('#9AA3AF', 48));
     this.roomsSpinner.width = px(22);
     this.roomsSpinner.height = px(22);
@@ -1198,26 +1205,12 @@ export class OnlineLobby {
     this.lobbyPeopleCircle.top = px(Math.max(16, Math.round((cardH - 66) / 2)));
   }
 
-  private tabButton(label: string, tab: 'create' | 'code', row: StackPanel, sideBySide: boolean, icon?: 'people' | 'enter'): Button {
+  private tabButton(label: string, tab: 'create' | 'code', row: StackPanel, sideBySide: boolean): Button {
     const active = (): boolean => this.roomsTab === tab;
     // В ряд — половина ширины; в колонке — вся ширина.
     const w = sideBySide ? Math.max(90, Math.floor((this.avail - 8) / 2)) : this.avail;
-    const font = fs(15);
+    const font = fs(16);
     const b = greyButton(label, 46, font, w);
-    // Иконка слева от подписи, если вместе с ней текст ещё помещается.
-    if (icon && measureTextWidth(label, font) + 46 <= w) {
-      const textW = measureTextWidth(label, font);
-      const img = new GuiImage(`onlTabIcon`, menuIconTexture(icon, '#FFD54F', 48));
-      img.width = px(19);
-      img.height = px(19);
-      img.stretch = GuiImage.STRETCH_FILL;
-      img.horizontalAlignment = Control.HORIZONTAL_ALIGNMENT_CENTER;
-      img.verticalAlignment = Control.VERTICAL_ALIGNMENT_CENTER;
-      img.left = px(-(textW / 2 + 16));
-      img.isHitTestVisible = false;
-      img.isPointerBlocker = false;
-      b.addControl(img);
-    }
     b.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
     b.onPointerEnterObservable.add(() => { b.background = active() ? TAB_ACTIVE.hover : GREY_THEME.hover; });
     b.onPointerOutObservable.add(() => { b.background = active() ? TAB_ACTIVE.bg : GREY_THEME.bg; });
@@ -1234,7 +1227,10 @@ export class OnlineLobby {
     this.codeBox.isVisible = this.roomsTab === 'code';
     const paint = (btn: Button, on: boolean): void => {
       rethemeButton(btn, on ? TAB_ACTIVE : GREY_THEME);
-      if (btn.textBlock) btn.textBlock.color = on ? '#FFD54F' : '#FFFFFF';
+      if (btn.textBlock) {
+        btn.textBlock.color = on ? '#2A2415' : '#DCE1E8';
+        btn.textBlock.fontWeight = on ? 'bold' : 'normal';
+      }
     };
     paint(this.tabCreateBtn, this.roomsTab === 'create');
     paint(this.tabCodeBtn, this.roomsTab === 'code');
@@ -1785,7 +1781,7 @@ export class OnlineLobby {
       this.setRoomsNote(t((e as Error).message) || t('Не удалось получить список'), true);
     }
     this.roomsLoading = false;
-    this.setRoomsSpin(false);
+    this.endRoomsSpin();
     if (this.page === 'rooms') this.renderRooms();
     this.updateButtons();
   }
@@ -1796,6 +1792,24 @@ export class OnlineLobby {
     if (this.refreshBtn?.textBlock) this.refreshBtn.textBlock.isVisible = !on;
     if (on) this.startRoomsSpin();
     else this.stopRoomsSpin();
+  }
+
+  // Погасить кольцо, но не раньше минимального времени показа после
+  // нажатия. Если за это время нажали ещё раз, отсчёт продлевается.
+  private endRoomsSpin(): void {
+    const left = this.roomsSpinUntil - performance.now();
+    if (left > 0) {
+      window.setTimeout(() => {
+        if (this.roomsLoading) return;
+        if (performance.now() < this.roomsSpinUntil) {
+          this.endRoomsSpin();
+          return;
+        }
+        this.setRoomsSpin(false);
+      }, left + 10);
+      return;
+    }
+    if (!this.roomsLoading) this.setRoomsSpin(false);
   }
 
   private startRoomsSpin(): void {
