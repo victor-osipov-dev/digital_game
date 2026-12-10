@@ -15,6 +15,7 @@ export type PlatformId =
   | 'gamedistribution'
   | 'playgama'
   | 'mirra'
+  | 'vk'
   | 'standalone';
 
 export type DeviceKind = 'desktop' | 'mobile' | 'tablet' | 'tv' | 'unknown';

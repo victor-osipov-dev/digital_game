@@ -1,7 +1,7 @@
 import playgamaBridge from '@playgama/bridge/vite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 // GamePush: projectId и publicToken из панели проекта. Это публичные
 // идентификаторы, они всё равно видны в HTML. Можно переопределить
@@ -76,6 +76,47 @@ function mirraSdkPlugin(outDir: string): { name: string; transformIndexHtml: (ht
   };
 }
 
+// VK Bridge — общий SDK для ВКонтакте и Одноклассников. Библиотека лежит
+// локально (без unpkg/CDN) и подключается в <head> до бандла игры: так
+// VKWebAppInit уходит сразу, а не после загрузки шести мегабайт кода.
+// Одновременно библиотека нужна адаптеру как window.vkBridge.
+function vkSdkPlugin(outDir: string): Plugin {
+  const src = path.resolve(
+    process.cwd(), 'node_modules', '@vkontakte', 'vk-bridge', 'dist', 'browser.min.js',
+  );
+  const tags = [
+    '<script src="./vk-bridge.min.js"></script>',
+    '<script>try { var p = window.vkBridge && window.vkBridge.send("VKWebAppInit", {}); if (p && p.catch) p.catch(function () {}); } catch (e) {}</script>',
+  ].join('\n  ');
+  return {
+    name: 'dg-vk-sdk',
+    transformIndexHtml(html: string): string {
+      return html.replace('</head>', `  ${tags}\n</head>`);
+    },
+    // В dev-режиме файла в public нет: отдаём его прямо из node_modules.
+    configureServer(server): void {
+      server.middlewares.use('/vk-bridge.min.js', (_req, res, next) => {
+        try {
+          if (!fs.existsSync(src)) {
+            next();
+            return;
+          }
+          res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(fs.readFileSync(src));
+        } catch {
+          next();
+        }
+      });
+    },
+    closeBundle(): void {
+      const dst = path.resolve(process.cwd(), outDir);
+      if (!fs.existsSync(dst)) fs.mkdirSync(dst, { recursive: true });
+      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dst, 'vk-bridge.min.js'));
+    },
+  };
+}
+
 // Варианты сборки (переключаются режимом Vite):
 //   vite build                   — auto: площадка определяется в рантайме.
 //                                  Это архив для Яндекс Игр (dist/).
@@ -89,6 +130,9 @@ function mirraSdkPlugin(outDir: string): { name: string; transformIndexHtml: (ht
 //                                  требование 1.2.5 — без CDN), target 'playgama'.
 //   vite build --mode mirra      — MirraWeb SDK (dist-mirra/): автоопределение
 //                                  площадки Mirra, реклама/IAP/данные/достижения.
+//   vite build --mode vk         — VK Games + OK Games (dist-vk/): VK Bridge
+//                                  локально, VKWebAppInit до бандла, реклама
+//                                  и облачное сохранение через VK Bridge.
 export default defineConfig(({ mode }) => {
   const target = mode === 'site'
     ? 'standalone'
@@ -104,7 +148,9 @@ export default defineConfig(({ mode }) => {
               ? 'playgama'
               : mode === 'mirra'
                 ? 'mirra'
-                : 'auto';
+                : mode === 'vk'
+                  ? 'vk'
+                  : 'auto';
   const outDir = mode === 'site'
     ? 'dist-site'
     : mode === 'gamepush'
@@ -117,7 +163,9 @@ export default defineConfig(({ mode }) => {
             ? 'dist-playgama'
             : mode === 'mirra'
               ? 'dist-mirra'
-              : 'dist';
+              : mode === 'vk'
+                ? 'dist-vk'
+                : 'dist';
   const plugins = mode === 'playgama'
     ? [playgamaBridge({ mode: 'local' })]
     : mode === 'gamepush'
@@ -128,7 +176,9 @@ export default defineConfig(({ mode }) => {
           ? [sdkScriptPlugin(YOUTUBE_SDK)]
           : mode === 'mirra'
             ? [mirraSdkPlugin(outDir)]
-            : [];
+            : mode === 'vk'
+              ? [vkSdkPlugin(outDir)]
+              : [];
   return {
     base: './',
     // Сборки лежат в dist*/ — dev-сервер не должен их отслеживать: иначе

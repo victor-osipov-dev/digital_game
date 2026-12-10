@@ -13,6 +13,8 @@ export interface DetectInput {
   hasYtGame?: boolean;
   /** Загружен Playgama Bridge (window.bridge). */
   hasBridge?: boolean;
+  /** Загружен VK Bridge (window.vkBridge). */
+  hasVkBridge?: boolean;
 }
 
 function queryPlatform(query: string | undefined): PlatformId | null {
@@ -27,6 +29,8 @@ function queryPlatform(query: string | undefined): PlatformId | null {
   if (v === 'gamedistribution' || v === 'gd' || v === 'gamedist') return 'gamedistribution';
   if (v === 'playgama' || v === 'pg') return 'playgama';
   if (v === 'mirra' || v === 'mirragames') return 'mirra';
+  if (v === 'vk' || v === 'vkplay' || v === 'vkbridge') return 'vk';
+  if (v === 'ok' || v === 'odnoklassniki' || v === 'okgames') return 'vk';
   if (v === 'standalone' || v === 'local' || v === 'none') return 'standalone';
   return null;
 }
@@ -47,6 +51,8 @@ export function detectPlatformId(input: DetectInput = {}): PlatformId {
   if (input.hasCrazyGames) return 'crazygames';
   if (input.hasYtGame) return 'youtube';
   if (input.hasGDSdk) return 'gamedistribution';
+  // VK Bridge есть только в ВК/ОК, поэтому проверяем его до Playgama.
+  if (input.hasVkBridge) return 'vk';
   if (input.hasBridge) return 'playgama';
   const host = (input.hostname ?? '').toLowerCase();
   if (host.includes('yandex')) return 'yandex';
@@ -54,5 +60,9 @@ export function detectPlatformId(input: DetectInput = {}): PlatformId {
   if (host.includes('gamedistribution') || host.includes('gamedist')) return 'gamedistribution';
   if (host.includes('playgama')) return 'playgama';
   if (host.includes('mirra')) return 'mirra';
+  if (host === 'vk.com' || host === 'vk.ru' || host.endsWith('.vk.com')
+    || host === 'ok.ru' || host.endsWith('.ok.ru') || host.includes('vkplay')) {
+    return 'vk';
+  }
   return 'standalone';
 }

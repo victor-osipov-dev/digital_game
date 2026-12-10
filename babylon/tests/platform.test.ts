@@ -5,6 +5,7 @@ import { YandexPlatform } from '../src/platform/yandex';
 import { GamePushPlatform } from '../src/platform/gamepush';
 import { CrazyGamesPlatform } from '../src/platform/crazygames';
 import { YouTubePlatform } from '../src/platform/youtube';
+import { VkPlatform } from '../src/platform/vk';
 
 // Минимальная заглушка window для провайдера Яндекса: SDK уже «внедрён»,
 // поэтому init не грузит /sdk.js, а берёт готовый объект.
@@ -60,6 +61,38 @@ function installYouTube(sdk: Record<string, unknown>): void {
   (globalThis as unknown as Record<string, unknown>).window = win;
 }
 
+// Заглушка VK Bridge: SDK лежит в window.vkBridge, а события приходят
+// через subscribe. launch-параметры и профиль отдаём так же, как платформа.
+function installVk(
+  handler: (method: string, params?: Record<string, unknown>) => unknown,
+  opts: { search?: string; lang?: string } = {},
+): { calls: Array<[string, Record<string, unknown> | undefined]>; fire: (type: string) => void } {
+  const calls: Array<[string, Record<string, unknown> | undefined]> = [];
+  let listener: ((event: { detail?: { type?: string } }) => void) | null = null;
+  const win: Record<string, unknown> = {
+    setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms) as unknown as number,
+    clearTimeout: (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>),
+    location: { search: opts.search ?? '', hostname: 'example.com' },
+    navigator: { language: opts.lang ?? 'ru-RU', userAgent: 'Mozilla/5.0' },
+    vkBridge: {
+      send: (method: string, params?: Record<string, unknown>) => {
+        calls.push([method, params]);
+        return Promise.resolve(handler(method, params));
+      },
+      subscribe: (cb: (event: { detail?: { type?: string } }) => void) => {
+        listener = cb;
+      },
+    },
+    self: {},
+  };
+  win.top = win;
+  (globalThis as unknown as Record<string, unknown>).window = win;
+  return {
+    calls,
+    fire: (type: string) => listener?.({ detail: { type } }),
+  };
+}
+
 afterEach(() => {
   delete (globalThis as unknown as Record<string, unknown>).window;
 });
@@ -91,6 +124,16 @@ describe('detectPlatformId', () => {
   it('явный ?platform=youtube', () => {
     expect(detectPlatformId({ query: '?platform=youtube', hasYaGames: true })).toBe('youtube');
     expect(detectPlatformId({ query: '?platform=yt' })).toBe('youtube');
+  });
+
+  it('распознаёт VK Games и OK Games', () => {
+    expect(detectPlatformId({ query: '?platform=vk' })).toBe('vk');
+    expect(detectPlatformId({ query: '?platform=ok' })).toBe('vk');
+    expect(detectPlatformId({ query: '?platform=odnoklassniki' })).toBe('vk');
+    expect(detectPlatformId({ hasVkBridge: true })).toBe('vk');
+    expect(detectPlatformId({ hasVkBridge: true, hasBridge: true })).toBe('vk');
+    expect(detectPlatformId({ hostname: 'vk.com' })).toBe('vk');
+    expect(detectPlatformId({ hostname: 'ok.ru' })).toBe('vk');
   });
 
   it('эвристика по хосту', () => {
@@ -312,6 +355,103 @@ describe('YandexPlatform: новые возможности SDK', () => {
     await p.init();
     expect(await p.writeClipboard('ABC123')).toBe(true);
     expect(written).toEqual(['ABC123']);
+  });
+});
+
+describe('VkPlatform (VK Games / OK Games)', () => {
+  it('инициализирует VK Bridge, читает запуск, профиль, язык и устройство', async () => {
+    const ctx = installVk((method) => {
+      switch (method) {
+        case 'VKWebAppGetLaunchParams':
+          return {
+            vk_platform: 'desktop_web_ok',
+            vk_client: 'ok',
+            vk_language: 'ru',
+            vk_ok_app_id: 7,
+          };
+        case 'VKWebAppGetUserInfo':
+          return { id: 42, first_name: 'Иван', last_name: 'Петров' };
+        case 'VKWebAppCheckNativeAds':
+          return { result: true };
+        default:
+          return {};
+      }
+    });
+    const p = new VkPlatform();
+    await p.init();
+    expect(ctx.calls.map(([method]) => method)).toContain('VKWebAppInit');
+    expect(p.id).toBe('vk');
+    expect(p.isEmbedded).toBe(true);
+    expect(p.getInterfaceLang()).toBe('ru');
+    expect(p.getDevice()).toBe('desktop');
+    expect(await p.getPlayer()).toEqual({ uid: '42', name: 'Иван Петров', authorized: true });
+    // В ОК профиль запрашивается с use_local: true.
+    const info = ctx.calls.find(([method]) => method === 'VKWebAppGetUserInfo');
+    expect(info?.[1]).toEqual({ use_local: true });
+  });
+
+  it('реклама, сохранения и буфер обмена идут через VK Bridge', async () => {
+    const stored: Record<string, string> = {};
+    installVk((method, params) => {
+      switch (method) {
+        case 'VKWebAppGetLaunchParams':
+          return { vk_platform: 'mobile_android', vk_language: 'ru' };
+        case 'VKWebAppStorageGet':
+          return { keys: [{ key: 'dg_progress', value: '{"saved_at":5,"settings":{"lang":"ru"}}' }] };
+        case 'VKWebAppStorageSet':
+          if (params && typeof params.key === 'string' && typeof params.value === 'string') {
+            stored[params.key] = params.value;
+          }
+          return {};
+        case 'VKWebAppShowNativeAds':
+          return { result: true };
+        case 'VKWebAppCopyText':
+          return { result: true };
+        default:
+          return {};
+      }
+    });
+    const p = new VkPlatform();
+    await p.init();
+    expect(await p.showInterstitial()).toBe(true);
+    expect(await p.showRewarded()).toBe(true);
+    expect(await p.loadProgress()).toMatchObject({
+      savedAt: 5,
+      data: { settings: { lang: 'ru' } },
+    });
+    expect(await p.saveProgress({ saved_at: 6, settings: { lang: 'ru' } })).toBe(true);
+    expect(JSON.parse(stored.dg_progress)).toMatchObject({ saved_at: 6 });
+    expect(await p.writeClipboard('ABC')).toBe(true);
+  });
+
+  it('пауза и восстановление приходят из VKWebAppViewHide/Restore', async () => {
+    const ctx = installVk((method) => (method === 'VKWebAppGetLaunchParams'
+      ? { vk_language: 'ru' }
+      : {}));
+    const p = new VkPlatform();
+    await p.init();
+    let paused = 0;
+    let resumed = 0;
+    p.onPause(() => { paused += 1; });
+    p.onResume(() => { resumed += 1; });
+    ctx.fire('VKWebAppViewHide');
+    ctx.fire('VKWebAppViewRestore');
+    expect(paused).toBe(1);
+    expect(resumed).toBe(1);
+  });
+
+  it('без VK Bridge остаётся безопасной заглушкой', async () => {
+    (globalThis as unknown as Record<string, unknown>).window = {
+      location: { search: '', hostname: 'example.com' },
+      setTimeout,
+      clearTimeout,
+      self: {},
+    };
+    const p = new VkPlatform();
+    await p.init();
+    expect(await p.getPlayer()).toBeNull();
+    expect(await p.showRewarded()).toBe(false);
+    expect(typeof (await p.saveProgress({ saved_at: 1 }))).toBe('boolean');
   });
 });
 

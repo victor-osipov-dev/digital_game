@@ -4,6 +4,8 @@ export type LangCode = 'ru' | 'en';
 
 const EN: Record<string, string> = {
   'Сохр. %d': 'Save %d',
+  'Поддержка': 'Support',
+  'Связь с разработчиком: %s': 'Developer contact: %s',
   'Отменить': 'Undo',
   'Подсказка': 'Hint',
   'Передайте устройство': 'Hand the device to',

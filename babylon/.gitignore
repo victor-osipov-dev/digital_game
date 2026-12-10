@@ -6,6 +6,7 @@ dist-playgama/
 dist-youtube/
 dist-crazygames/
 dist-mirra/
+dist-vk/
 *.log
 .env
 .env.local

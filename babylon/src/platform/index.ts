@@ -16,6 +16,7 @@ import { GameDistributionPlatform } from './gamedistribution';
 import { setAdMuted } from '../core/audio';
 import { PlaygamaPlatform } from './playgama';
 import { MirraPlatform } from './mirra';
+import { VkPlatform } from './vk';
 import {
   installFullscreenBridge,
   reportedFullscreenState,
@@ -72,6 +73,7 @@ function readGlobals(): {
   hasGDSdk: boolean;
   hasYtGame: boolean;
   hasBridge: boolean;
+  hasVkBridge: boolean;
 } {
   try {
     return {
@@ -85,6 +87,7 @@ function readGlobals(): {
       hasGDSdk: typeof window.gdsdk !== 'undefined',
       hasYtGame: typeof window.ytgame !== 'undefined',
       hasBridge: typeof window.bridge !== 'undefined',
+      hasVkBridge: typeof window.vkBridge !== 'undefined',
     };
   } catch {
     return {
@@ -94,6 +97,7 @@ function readGlobals(): {
       hasGDSdk: false,
       hasYtGame: false,
       hasBridge: false,
+      hasVkBridge: false,
     };
   }
 }
@@ -117,7 +121,7 @@ function buildPlatformTarget(): PlatformId | null {
   try {
     const v = __DG_PLATFORM_TARGET__;
     if (v === 'yandex' || v === 'gamepush' || v === 'crazygames'
-      || v === 'youtube' || v === 'gamedistribution' || v === 'playgama' || v === 'mirra' || v === 'standalone') {
+      || v === 'youtube' || v === 'gamedistribution' || v === 'playgama' || v === 'mirra' || v === 'vk' || v === 'standalone') {
 
       return v;
     }
@@ -149,6 +153,8 @@ function createProvider(id: PlatformId): PlatformAPI {
       return new PlaygamaPlatform();
     case 'mirra':
       return new MirraPlatform();
+    case 'vk':
+      return new VkPlatform();
     default:
       return new StandalonePlatform();
   }

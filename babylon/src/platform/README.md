@@ -15,6 +15,7 @@
 | GameDistribution | `gamedistribution.ts` | `https://html5.api.gamedistribution.com/main.min.js` (грузится сам) | Интеграция, нужен `gameId`; онлайн скрыт, прелоадер один раз |
 | Playgama | `playgama.ts` | `@playgama/bridge` (локально в бандле, `--mode playgama`) | Bridge 2.4: ads, storage, payments, player, leaderboards |
 | Mirra Games | `mirra.ts` | MirraWeb SDK (`sdk/mirra/mirra-sdk.js`, `--mode mirra`) | Автодетект площадки, ads, IAP, data, достижения; см. `MIRRA_BUILD.md` |
+| VK Games / OK Games | `vk.ts` | `@vkontakte/vk-bridge` (`browser.min.js` локально, `--mode vk`) | VK WebAppInit, ads, storage, профиль, язык, пауза; один билд на ВК и ОК |
 | Свой сайт / прочие | `noop.ts` | — | Игра работает без рекламы |
 
 ## Варианты сборки
@@ -32,6 +33,26 @@
 | `npm run build:youtube` | `youtube` | `dist-youtube/` | YouTube Playables SDK (тег в `<head>`) |
 | `npm run build:playgama` | `playgama` | `dist-playgama/` | Playgama Bridge (локально, без CDN) |
 | `npm run build:mirra` | `mirra` | `dist-mirra/` | MirraWeb SDK: площадки Mirra и партнёров |
+| `npm run build:vk` | `vk` | `dist-vk/` | VK Games + OK Games: VK Bridge локально |
+
+### VK Games и OK Games
+
+Это одна платформа: игра регистрируется на dev.vk.com, а в настройках
+«Другие площадки» привязывается OK ID. Один и тот же `dist-vk` работает
+и в ВКонтакте, и в Одноклассниках — отдельная сборка под ОК не нужна.
+
+Что важно при публикации:
+
+- файлы должны быть доступны по HTTPS, а сервер не должен запрещать
+  загрузку в `iframe` (`X-Frame-Options`);
+- VK Bridge подключается локально в `<head>` и вызывает `VKWebAppInit`
+  до загрузки бандла (требование — не позднее 30 секунд);
+- реклама идёт только через VK Bridge: rewarded — по кнопке,
+  interstitial — между экранами, не сразу после старта;
+- прогресс сохраняется в VK Storage, поэтому смена URL не теряет данные;
+- музыка лежит в сборке, а на хостинге VK размещать аудио/видео нельзя:
+  выкладывайте `dist-vk` на свой HTTPS-хостинг, а в кабинете указывайте
+  его URL.
 
 В режимах `crazygames` и `youtube` SDK-скрипт площадки вставляется в `<head>`
 до кода игры (для YouTube это обязательное требование). В `dist/` и
@@ -201,10 +222,10 @@ GamePush (`window.onGPInit`, загрузчик `game-score.js`), а площа�
 3. Добавить тесты детекта в `tests/platform.test.ts`.
 4. Дописать строку в таблицу выше и чек-лист подключения SDK.
 
-Переопределение площадки вручную: `?platform=yandex|gamepush|crazygames|youtube|gamedistribution|standalone`.
+Переопределение площадки вручную: `?platform=yandex|gamepush|crazygames|youtube|gamedistribution|vk|ok|standalone`.
 GameDistribution дополнительно: `?gamedist_id=ВАШ_ID`.
 В сборке `--mode site` цель `standalone` жёсткая: `?platform=` её не переопределяет.
-В сборках `--mode gamepush`, `--mode crazygames` и `--mode youtube` цель тоже жёсткая.
+В сборках `--mode gamepush`, `--mode crazygames`, `--mode youtube` и `--mode vk` цель тоже жёсткая.
 
 ## Новые площадки: чек-лист соответствия
 

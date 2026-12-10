@@ -1,5 +1,6 @@
 import { Container, Control, Ellipse, Image as GuiImage, Rectangle, ScrollViewer, StackPanel, TextBlock } from '@babylonjs/gui';
 import { t } from '../core/lang';
+import { SUPPORT_EMAIL } from '../core/support';
 import { fs, fsCapped, loadSettings, saveSettings } from '../core/settings';
 import { applySoundPreference, applyVolumePreferences } from '../core/sound';
 import { TEXT_SCALE_NAMES, TILE_SIZE_NAMES } from '../core/settings';
@@ -409,6 +410,10 @@ function _openRules(host: import('@babylonjs/gui').Container): void {
   addCaption(t('Необязательно: от 30 очков, если включено в настройках'));
   addDemo(ruleField([tile(10, RED), tile(10, BLUE), tile(10, BLACK)], tileH, false, RULE_OK));
   addCaption('30');
+
+  // Требование модерации VK/OK: в игре должен быть канал связи с поддержкой.
+  addHead(t('Поддержка'));
+  addCaption(t('Связь с разработчиком: %s', SUPPORT_EMAIL));
 
   const btn = mkButton(t('Закрыть'), {
     fontSize: fs(17), height: buttonHeight, width: Math.min(200, panelWidth - 40), theme: BUTTON_STYLE.green,
