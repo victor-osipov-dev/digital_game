@@ -16,6 +16,7 @@ export type PlatformId =
   | 'playgama'
   | 'mirra'
   | 'vk'
+  | 'pikabu'
   | 'standalone';
 
 export type DeviceKind = 'desktop' | 'mobile' | 'tablet' | 'tv' | 'unknown';

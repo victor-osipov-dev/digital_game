@@ -7,6 +7,7 @@ dist-youtube/
 dist-crazygames/
 dist-mirra/
 dist-vk/
+dist-pikabu/
 *.log
 .env
 .env.local

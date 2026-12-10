@@ -76,6 +76,21 @@ function mirraSdkPlugin(outDir: string): { name: string; transformIndexHtml: (ht
   };
 }
 
+// Пикабу Игры: SDK подключается асинхронно в <head> — как требует площадка.
+// Скрипт живёт на games.pikabu.ru и работает только внутри страницы игры на
+// Пикабу или в тестовом окружении Студии; вне площадки init просто не пройдёт,
+// и адаптер откатится на localStorage.
+const PIKABU_SDK = 'https://games.pikabu.ru/sdk/sdk.js';
+
+function pikabuSdkPlugin(): { name: string; transformIndexHtml: (html: string) => string } {
+  return {
+    name: 'dg-pikabu-sdk',
+    transformIndexHtml(html: string): string {
+      return html.replace('</head>', `  <script async src="${PIKABU_SDK}"></script>\n</head>`);
+    },
+  };
+}
+
 // VK Bridge — общий SDK для ВКонтакте и Одноклассников. Библиотека лежит
 // локально (без unpkg/CDN) и подключается в <head> до бандла игры: так
 // VKWebAppInit уходит сразу, а не после загрузки шести мегабайт кода.
@@ -133,6 +148,8 @@ function vkSdkPlugin(outDir: string): Plugin {
 //   vite build --mode vk         — VK Games + OK Games (dist-vk/): VK Bridge
 //                                  локально, VKWebAppInit до бандла, реклама
 //                                  и облачное сохранение через VK Bridge.
+//   vite build --mode pikabu     — Пикабу Игры (dist-pikabu/): PkbSDK в <head>,
+//                                  реклама и облачные сохранения через SDK.
 export default defineConfig(({ mode }) => {
   const target = mode === 'site'
     ? 'standalone'
@@ -150,7 +167,9 @@ export default defineConfig(({ mode }) => {
                 ? 'mirra'
                 : mode === 'vk'
                   ? 'vk'
-                  : 'auto';
+                  : mode === 'pikabu'
+                    ? 'pikabu'
+                    : 'auto';
   const outDir = mode === 'site'
     ? 'dist-site'
     : mode === 'gamepush'
@@ -165,7 +184,9 @@ export default defineConfig(({ mode }) => {
               ? 'dist-mirra'
               : mode === 'vk'
                 ? 'dist-vk'
-                : 'dist';
+                : mode === 'pikabu'
+                  ? 'dist-pikabu'
+                  : 'dist';
   const plugins = mode === 'playgama'
     ? [playgamaBridge({ mode: 'local' })]
     : mode === 'gamepush'
@@ -178,7 +199,9 @@ export default defineConfig(({ mode }) => {
             ? [mirraSdkPlugin(outDir)]
             : mode === 'vk'
               ? [vkSdkPlugin(outDir)]
-              : [];
+              : mode === 'pikabu'
+                ? [pikabuSdkPlugin()]
+                : [];
   return {
     base: './',
     // Сборки лежат в dist*/ — dev-сервер не должен их отслеживать: иначе

@@ -14,7 +14,9 @@
     "build:playgama": "tsc --noEmit && vite build --mode playgama",
     "build:mirra": "tsc --noEmit && vite build --mode mirra",
     "build:vk": "tsc --noEmit && vite build --mode vk",
+    "build:pikabu": "tsc --noEmit && vite build --mode pikabu",
     "dev:vk": "vite --mode vk",
+    "dev:pikabu": "vite --mode pikabu",
     "test": "vitest run",
     "preview": "vite preview"
   },

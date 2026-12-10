@@ -16,6 +16,7 @@
 | Playgama | `playgama.ts` | `@playgama/bridge` (локально в бандле, `--mode playgama`) | Bridge 2.4: ads, storage, payments, player, leaderboards |
 | Mirra Games | `mirra.ts` | MirraWeb SDK (`sdk/mirra/mirra-sdk.js`, `--mode mirra`) | Автодетект площадки, ads, IAP, data, достижения; см. `MIRRA_BUILD.md` |
 | VK Games / OK Games | `vk.ts` | `@vkontakte/vk-bridge` (`browser.min.js` локально, `--mode vk`) | VK WebAppInit, ads, storage, профиль, язык, пауза; один билд на ВК и ОК |
+| Пикабу Игры | `pikabu.ts` | `https://games.pikabu.ru/sdk/sdk.js` (тег в `<head>`, `--mode pikabu`) | PkbSDK: gameStarted, профиль, fullscreen/rewarded, облачные сохранения |
 | Свой сайт / прочие | `noop.ts` | — | Игра работает без рекламы |
 
 ## Варианты сборки
@@ -34,6 +35,7 @@
 | `npm run build:playgama` | `playgama` | `dist-playgama/` | Playgama Bridge (локально, без CDN) |
 | `npm run build:mirra` | `mirra` | `dist-mirra/` | MirraWeb SDK: площадки Mirra и партнёров |
 | `npm run build:vk` | `vk` | `dist-vk/` | VK Games + OK Games: VK Bridge локально |
+| `npm run build:pikabu` | `pikabu` | `dist-pikabu/` | Пикабу Игры: PkbSDK в `<head>`, свой хостинг |
 
 ### VK Games и OK Games
 
@@ -53,6 +55,49 @@
 - музыка лежит в сборке, а на хостинге VK размещать аудио/видео нельзя:
   выкладывайте `dist-vk` на свой HTTPS-хостинг, а в кабинете указывайте
   его URL.
+
+### Пикабу Игры
+
+Главное отличие: Пикабу **не хранит билды**. Игра должна лежать на собственном
+HTTPS-сервере, площадка только встраивает её в iframe, а SDK отдаётся
+с `games.pikabu.ru` и работает лишь внутри страницы игры на Пикабу или в
+тестовом окружении Студии. В коде это `PkbSDK`, сборка — `dist-pikabu`.
+
+Что важно при публикации:
+
+- файлы `dist-pikabu` выкладываются на свой HTTPS-хостинг (в проекте —
+  `https://games.fimdi.ru/pikabu/`), в Студии указывается ссылка на игру;
+- сервер не должен запрещать iframe, а в CSP `frame-ancestors` нужен
+  `https://games.pikabu.ru` (и поддомены);
+- скрипт SDK подключён `async` в `<head>`; `PkbSDK.init()` вызывается один
+  раз, `sdk.gameStarted()` — после первого кадра (`platform.gameReady()`);
+- облачные сохранения обязательны по требованиям площадки: настройки и
+  прогресс идут в `sdk.storage` (автосохранение SDK + редкий `flush()`,
+  чтобы не упереться в лимит 100 запросов за 5 минут);
+- реклама: fullscreen — в логических паузах (площадка сама держит интервал
+  не меньше 120 секунд), rewarded — только по нажатию и только при
+  `reward === true`. Preloader не используем: он доступен лишь до
+  `gameStarted()` и сильнее всего бьёт по метрикам;
+- автопауза при скрытии вкладки, отключение звука в фоне и русский интерфейс
+  уже реализованы в игре;
+- IAP не подключены — платных покупок в игре нет.
+
+Что делает провайдер:
+
+- `PkbSDK.init()`, `gameStarted()`, профиль (`id`, `name`, `isAuthorized`),
+  `auth.openAuthDialog()`;
+- `storageGet/Set/Delete` + `flush()`, `loadProgress/saveProgress`;
+- `showInterstitial()` (fullscreen) и `showRewarded()` (rewarded);
+- `getInterfaceLang()` → `ru`, устройство по User-Agent.
+
+Чек-лист перед отправкой на модерацию:
+
+1. Ссылка на билд открывается по HTTPS и не отдаёт `X-Frame-Options`.
+2. В Студии заполнены название, иконки (1024×1024 и 1920×1080), скриншоты,
+   возрастной рейтинг, жанр, «Как играть», краткое и SEO-описание.
+3. Создано тестовое окружение и проверены реклама, вход и сохранения.
+4. `[platform] id=pikabu` в консоли, ошибок SDK нет.
+5. Прогресс сохраняется и подтягивается после перезагрузки/на другом устройстве.
 
 В режимах `crazygames` и `youtube` SDK-скрипт площадки вставляется в `<head>`
 до кода игры (для YouTube это обязательное требование). В `dist/` и
@@ -222,10 +267,11 @@ GamePush (`window.onGPInit`, загрузчик `game-score.js`), а площа�
 3. Добавить тесты детекта в `tests/platform.test.ts`.
 4. Дописать строку в таблицу выше и чек-лист подключения SDK.
 
-Переопределение площадки вручную: `?platform=yandex|gamepush|crazygames|youtube|gamedistribution|vk|ok|standalone`.
+Переопределение площадки вручную: `?platform=yandex|gamepush|crazygames|youtube|gamedistribution|vk|ok|pikabu|standalone`.
 GameDistribution дополнительно: `?gamedist_id=ВАШ_ID`.
 В сборке `--mode site` цель `standalone` жёсткая: `?platform=` её не переопределяет.
-В сборках `--mode gamepush`, `--mode crazygames`, `--mode youtube` и `--mode vk` цель тоже жёсткая.
+В сборках `--mode gamepush`, `--mode crazygames`, `--mode youtube`, `--mode vk`
+и `--mode pikabu` цель тоже жёсткая.
 
 ## Новые площадки: чек-лист соответствия
 

@@ -17,6 +17,7 @@ import { setAdMuted } from '../core/audio';
 import { PlaygamaPlatform } from './playgama';
 import { MirraPlatform } from './mirra';
 import { VkPlatform } from './vk';
+import { PikabuPlatform } from './pikabu';
 import {
   installFullscreenBridge,
   reportedFullscreenState,
@@ -74,6 +75,7 @@ function readGlobals(): {
   hasYtGame: boolean;
   hasBridge: boolean;
   hasVkBridge: boolean;
+  hasPkbSdk: boolean;
 } {
   try {
     return {
@@ -88,6 +90,7 @@ function readGlobals(): {
       hasYtGame: typeof window.ytgame !== 'undefined',
       hasBridge: typeof window.bridge !== 'undefined',
       hasVkBridge: typeof window.vkBridge !== 'undefined',
+      hasPkbSdk: typeof (window as unknown as Record<string, unknown>).PkbSDK !== 'undefined',
     };
   } catch {
     return {
@@ -98,6 +101,7 @@ function readGlobals(): {
       hasYtGame: false,
       hasBridge: false,
       hasVkBridge: false,
+      hasPkbSdk: false,
     };
   }
 }
@@ -121,7 +125,8 @@ function buildPlatformTarget(): PlatformId | null {
   try {
     const v = __DG_PLATFORM_TARGET__;
     if (v === 'yandex' || v === 'gamepush' || v === 'crazygames'
-      || v === 'youtube' || v === 'gamedistribution' || v === 'playgama' || v === 'mirra' || v === 'vk' || v === 'standalone') {
+      || v === 'youtube' || v === 'gamedistribution' || v === 'playgama' || v === 'mirra' || v === 'vk'
+      || v === 'pikabu' || v === 'standalone') {
 
       return v;
     }
@@ -155,6 +160,8 @@ function createProvider(id: PlatformId): PlatformAPI {
       return new MirraPlatform();
     case 'vk':
       return new VkPlatform();
+    case 'pikabu':
+      return new PikabuPlatform();
     default:
       return new StandalonePlatform();
   }

@@ -6,6 +6,7 @@ import { GamePushPlatform } from '../src/platform/gamepush';
 import { CrazyGamesPlatform } from '../src/platform/crazygames';
 import { YouTubePlatform } from '../src/platform/youtube';
 import { VkPlatform } from '../src/platform/vk';
+import { PikabuPlatform } from '../src/platform/pikabu';
 
 // Минимальная заглушка window для провайдера Яндекса: SDK уже «внедрён»,
 // поэтому init не грузит /sdk.js, а берёт готовый объект.
@@ -93,6 +94,46 @@ function installVk(
   };
 }
 
+// Заглушка SDK Пикабу Игр: глобальный PkbSDK.init() возвращает объект sdk.
+// Реклама и хранилище ведут себя как на площадке (canShow + show, set + flush).
+function installPikabu(
+  sdk: Record<string, unknown>,
+  opts: { ua?: string; search?: string } = {},
+): { calls: string[]; flushes: () => number } {
+  const calls: string[] = [];
+  let flushes = 0;
+  const ads = sdk.ads as Record<string, Record<string, unknown>> | undefined;
+  for (const kind of ['fullscreen', 'rewarded', 'preloader']) {
+    const api = ads?.[kind];
+    if (!api) continue;
+    const show = api.show as (() => Promise<unknown>) | undefined;
+    api.show = () => {
+      calls.push(`show:${kind}`);
+      return show ? show() : Promise.resolve({ rendered: true });
+    };
+  }
+  const storage = sdk.storage as Record<string, unknown> | undefined;
+  if (storage) {
+    const flush = storage.flush as (() => Promise<unknown>) | undefined;
+    storage.flush = () => {
+      flushes += 1;
+      calls.push('flush');
+      return flush ? flush() : Promise.resolve({ success: true });
+    };
+  }
+  const win: Record<string, unknown> = {
+    setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms) as unknown as number,
+    clearTimeout: (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>),
+    location: { search: opts.search ?? '', hostname: 'example.com' },
+    navigator: { language: 'ru-RU', userAgent: opts.ua ?? 'Mozilla/5.0' },
+    PkbSDK: { init: () => { calls.push('init'); return Promise.resolve(sdk); } },
+    self: {},
+  };
+  win.top = win;
+  (globalThis as unknown as Record<string, unknown>).window = win;
+  return { calls, flushes: () => flushes };
+}
+
 afterEach(() => {
   delete (globalThis as unknown as Record<string, unknown>).window;
 });
@@ -139,6 +180,13 @@ describe('detectPlatformId', () => {
   it('эвристика по хосту', () => {
     expect(detectPlatformId({ hostname: 'app.games.s3.yandex.net' })).toBe('yandex');
     expect(detectPlatformId({ hostname: 'www.crazygames.com' })).toBe('crazygames');
+  });
+
+  it('распознаёт Пикабу Игры', () => {
+    expect(detectPlatformId({ query: '?platform=pikabu' })).toBe('pikabu');
+    expect(detectPlatformId({ query: '?platform=pkb', hasVkBridge: true })).toBe('pikabu');
+    expect(detectPlatformId({ hasPkbSdk: true })).toBe('pikabu');
+    expect(detectPlatformId({ hostname: 'games.pikabu.ru' })).toBe('pikabu');
   });
 });
 
@@ -451,6 +499,132 @@ describe('VkPlatform (VK Games / OK Games)', () => {
     await p.init();
     expect(await p.getPlayer()).toBeNull();
     expect(await p.showRewarded()).toBe(false);
+    expect(typeof (await p.saveProgress({ saved_at: 1 }))).toBe('boolean');
+  });
+});
+
+describe('PikabuPlatform (Пикабу Игры)', () => {
+  it('инициализирует PkbSDK, сообщает о готовности и отдаёт профиль', async () => {
+    let started = 0;
+    const sdk: Record<string, unknown> = {
+      player: { id: 'p-1', name: 'Игрок', isAuthorized: false },
+      auth: {
+        openAuthDialog: () => {
+          sdk.player = { id: 'p-1', name: 'Игрок', isAuthorized: true };
+          return Promise.resolve();
+        },
+      },
+      gameStarted: () => { started += 1; },
+      on: () => undefined,
+    };
+    const ctx = installPikabu(sdk, { ua: 'Mozilla/5.0 (Linux; Android 14) Mobile' });
+    const p = new PikabuPlatform();
+    await p.init();
+    p.gameReady();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(ctx.calls).toContain('init');
+    expect(started).toBe(1);
+    expect(p.id).toBe('pikabu');
+    expect(p.isEmbedded).toBe(true);
+    expect(p.getInterfaceLang()).toBe('ru');
+    expect(p.getDevice()).toBe('mobile');
+    expect(await p.getPlayer()).toEqual({ uid: 'p-1', name: 'Игрок', authorized: false });
+    // Явный вход: после закрытия окна профиль обновился.
+    expect(await p.openAuthDialog()).toBe(true);
+  });
+
+  it('реклама идёт через SDK, награда — только за полный просмотр', async () => {
+    const sdk: Record<string, unknown> = {
+      ads: {
+        fullscreen: {
+          isSupported: true,
+          canShow: () => Promise.resolve(true),
+          show: () => Promise.resolve({ rendered: true }),
+        },
+        rewarded: {
+          isSupported: true,
+          canShow: () => Promise.resolve(true),
+          show: () => Promise.resolve({ rendered: true, reward: false }),
+        },
+      },
+      on: () => undefined,
+    };
+    const ctx = installPikabu(sdk);
+    const p = new PikabuPlatform();
+    await p.init();
+
+    expect(await p.showInterstitial()).toBe(true);
+    expect(ctx.calls).toContain('show:fullscreen');
+    // Игрок закрыл рекламу раньше таймера — награды нет.
+    expect(await p.showRewarded()).toBe(false);
+
+    const rewarded = (sdk.ads as Record<string, Record<string, unknown>>).rewarded;
+    rewarded.show = () => Promise.resolve({ rendered: true, reward: true });
+    expect(await p.showRewarded()).toBe(true);
+  });
+
+  it('реклама не показывается, если площадка не разрешает', async () => {
+    installPikabu({
+      ads: {
+        fullscreen: { isSupported: false, canShow: () => Promise.resolve(false) },
+        rewarded: { isSupported: true, canShow: () => Promise.resolve(false) },
+      },
+      on: () => undefined,
+    });
+    const p = new PikabuPlatform();
+    await p.init();
+    expect(await p.showInterstitial()).toBe(false);
+    expect(await p.showRewarded()).toBe(false);
+  });
+
+  it('облачные сохранения: ключи и прогресс через storage SDK', async () => {
+    const store = new Map<string, unknown>();
+    store.set('dg_progress', '{"saved_at":7,"settings":{"lang":"ru"}}');
+    const sdk: Record<string, unknown> = {
+      storage: {
+        get: (key: string) => (store.has(key) ? store.get(key) : null),
+        set: (key: string, value: unknown) => { store.set(key, value); },
+        remove: (key: string) => { store.delete(key); },
+        getAll: () => Object.fromEntries(store),
+        clear: () => { store.clear(); },
+        flush: () => Promise.resolve({ success: true }),
+      },
+      on: () => undefined,
+    };
+    const ctx = installPikabu(sdk);
+    const p = new PikabuPlatform();
+    await p.init();
+
+    expect(await p.storageGet(['dg.settings'])).toEqual({ 'dg.settings': null });
+    await p.storageSet({ 'dg.settings': '{"lang":"ru"}' });
+    expect(store.get('dg.settings')).toBe('{"lang":"ru"}');
+    await p.storageDelete(['dg.settings']);
+    expect(store.has('dg.settings')).toBe(false);
+    expect(ctx.flushes()).toBeGreaterThan(0);
+
+    expect(await p.loadProgress()).toMatchObject({
+      savedAt: 7,
+      data: { settings: { lang: 'ru' } },
+    });
+    expect(await p.saveProgress({ saved_at: 8, settings: { lang: 'ru' } })).toBe(true);
+    expect(JSON.parse(String(store.get('dg_progress')))).toMatchObject({ saved_at: 8 });
+  });
+
+  it('без SDK остаётся безопасной заглушкой', async () => {
+    (globalThis as unknown as Record<string, unknown>).window = {
+      location: { search: '', hostname: 'example.com' },
+      setTimeout,
+      clearTimeout,
+      navigator: { userAgent: 'Mozilla/5.0' },
+      self: {},
+    };
+    const p = new PikabuPlatform();
+    await p.init();
+    expect(await p.getPlayer()).toBeNull();
+    expect(await p.showInterstitial()).toBe(false);
+    expect(await p.showRewarded()).toBe(false);
+    expect(await p.openAuthDialog()).toBe(false);
     expect(typeof (await p.saveProgress({ saved_at: 1 }))).toBe('boolean');
   });
 });
